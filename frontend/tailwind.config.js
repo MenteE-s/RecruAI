@@ -14,17 +14,17 @@ module.exports = {
         // value derived from --brand-hue, so changing that one CSS variable in
         // src/index.css re-themes the whole app (24 = burnt orange).
         blue: {
-          50: 'hsl(var(--brand-hue) 90% 97% / <alpha-value>)',
-          100: 'hsl(var(--brand-hue) 90% 93% / <alpha-value>)',
-          200: 'hsl(var(--brand-hue) 88% 85% / <alpha-value>)',
-          300: 'hsl(var(--brand-hue) 86% 72% / <alpha-value>)',
-          400: 'hsl(var(--brand-hue) 84% 62% / <alpha-value>)',
-          500: 'hsl(var(--brand-hue) 82% 52% / <alpha-value>)',
-          600: 'hsl(var(--brand-hue) 80% 42% / <alpha-value>)',
-          700: 'hsl(var(--brand-hue) 78% 34% / <alpha-value>)',
-          800: 'hsl(var(--brand-hue) 76% 26% / <alpha-value>)',
-          900: 'hsl(var(--brand-hue) 74% 14% / <alpha-value>)',
-          950: 'hsl(var(--brand-hue) 72% 8% / <alpha-value>)',
+          50: 'hsl(var(--brand-hue) 80% 96% / <alpha-value>)',
+          100: 'hsl(var(--brand-hue) 75% 92% / <alpha-value>)',
+          200: 'hsl(var(--brand-hue) 70% 85% / <alpha-value>)',
+          300: 'hsl(var(--brand-hue) 65% 72% / <alpha-value>)',
+          400: 'hsl(var(--brand-hue) 80% 55% / <alpha-value>)',
+          500: 'hsl(var(--brand-hue) 95% 40% / <alpha-value>)',
+          600: 'hsl(var(--brand-hue) 100% 26.5% / <alpha-value>)',
+          700: 'hsl(var(--brand-hue) 100% 22% / <alpha-value>)',
+          800: 'hsl(var(--brand-hue) 100% 18% / <alpha-value>)',
+          900: 'hsl(var(--brand-hue) 100% 14% / <alpha-value>)',
+          950: 'hsl(var(--brand-hue) 100% 8% / <alpha-value>)',
         },
         indigo: {
           50: '#f7f7f7',
@@ -89,8 +89,8 @@ module.exports = {
         }
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-        display: ['Poppins', 'system-ui', 'sans-serif'],
+        sans: ['Geist', 'system-ui', 'sans-serif'],
+        display: ['Geist', 'system-ui', 'sans-serif'],
       },
       animation: {
         'fade-in': 'fadeIn 0.8s ease-in-out',

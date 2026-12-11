@@ -162,8 +162,14 @@ export default function Header() {
         <div ref={dropdownRef} className="relative flex-shrink-0">
           <button
             onClick={() => setDropdownOpen(!dropdownOpen)}
-            className="flex items-center gap-1.5 px-1.5 py-1 rounded-md hover:bg-gray-50 transition-colors text-xs text-gray-700"
-            title="Your profile"
+            className={`flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-full border transition-colors text-xs text-gray-700 ${
+              dropdownOpen
+                ? "border-blue-400 bg-blue-50 text-blue-700"
+                : "border-gray-200 hover:border-blue-300 hover:bg-blue-50/60"
+            }`}
+            title="Open your menu"
+            aria-haspopup="menu"
+            aria-expanded={dropdownOpen}
           >
             {avatarUrl ? (
               <img
@@ -172,7 +178,7 @@ export default function Header() {
                 className="w-6 h-6 rounded-full object-cover ring-1 ring-gray-200 shrink-0"
               />
             ) : (
-              <div className="w-6 h-6 rounded-full bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white text-[11px] font-bold ring-1 ring-gray-200 shrink-0">
+              <div className="w-6 h-6 rounded-full bg-gradient-to-br from-blue-600 to-blue-800 flex items-center justify-center text-white text-[11px] font-bold ring-1 ring-gray-200 shrink-0">
                 {firstName.charAt(0).toUpperCase()}
               </div>
             )}
@@ -180,12 +186,17 @@ export default function Header() {
               <span className="text-[11px] font-semibold leading-tight text-gray-900 truncate w-full">{firstName}</span>
               <span className="text-[9px] text-gray-400 leading-tight">For Business</span>
             </div>
-            <FiChevronDown className={`w-3 h-3 text-gray-400 hidden md:block transition-transform duration-150 ${dropdownOpen ? "rotate-180" : ""}`} />
+            <FiChevronDown className={`w-3 h-3 shrink-0 transition-transform duration-150 ${dropdownOpen ? "rotate-180 text-blue-600" : "text-gray-500"}`} />
           </button>
 
           {/* Dropdown Menu */}
           {dropdownOpen && (
-            <div className="absolute right-0 top-full mt-1.5 w-48 bg-white border border-gray-200 rounded-lg shadow-xl shadow-gray-200/50 overflow-hidden z-50 animate-in slide-in-from-top-1 duration-150">
+            <div
+              role="menu"
+              className="absolute right-0 top-full mt-2 w-56 bg-white border border-gray-200 rounded-xl shadow-xl shadow-gray-200/60 overflow-hidden z-50 animate-in slide-in-from-top-1 duration-150"
+            >
+              {/* Caret: makes the menu visibly point at the trigger. */}
+              <span aria-hidden className="absolute -top-1 right-4 h-2 w-2 rotate-45 bg-white border-l border-t border-gray-200" />
               <div className="py-1">
                 {isOrg ? (
                   <>
