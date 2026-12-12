@@ -1,5 +1,5 @@
 import { FiUser } from "react-icons/fi";
-import { ProfileSection as Card } from "../../../../components/profile/ProfileSection";
+import Card from "../../../../components/ui/Card";
 import SectionHeader from "../SectionHeader";
 
 export default function AboutSection({ about, onEdit }) {

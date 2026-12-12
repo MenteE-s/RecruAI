@@ -11,14 +11,12 @@ import {
   useLocation,
   useParams,
 } from "react-router-dom";
+import "./App.css";
 import { ToastProvider, useToast } from "./components/ui/ToastContext";
-import { ThemeProvider } from "./components/theme/ThemeContext";
 import ProtectedRoute from "./components/ProtectedRoute";
-import RequireOrganization from "./components/RequireOrganization";
 import PageManagerLayout from "./components/page/PageManagerLayout";
-import { AppShell, CenterBar } from "./components/layout/AppShell";
-import { OrgAppShell } from "./components/layout/OrgAppShell";
-import { verifyTokenWithServer, getBackendUrl, getAuthHeaders, getSafeNextPath, orgPath } from "./utils/auth";
+import { verifyTokenWithServer } from "./utils/auth";
+import { getBackendUrl, getAuthHeaders, getSafeNextPath } from "./utils/auth";
 import MenteeLoader from "./components/ui/MenteeLoader";
 import socketService from "./utils/socket";
 
@@ -30,7 +28,6 @@ const ForgotPassword = React.lazy(() => import("./pages/ForgotPassword"));
 const ResetPassword = React.lazy(() => import("./pages/ResetPassword"));
 const AcceptInvite = React.lazy(() => import("./pages/AcceptInvite"));
 const ContactUs = React.lazy(() => import("./pages/ContactUs"));
-const AboutUs = React.lazy(() => import("./pages/AboutUs"));
 const TermsAndConditions = React.lazy(() => import("./pages/TermsAndConditions"));
 const PrivacyPolicy = React.lazy(() => import("./pages/PrivacyPolicy"));
 const Blog = React.lazy(() => import("./pages/Blog"));
@@ -39,12 +36,15 @@ const SystemStatus = React.lazy(() => import("./pages/SystemStatus"));
 const Community = React.lazy(() => import("./pages/Community"));
 const CookiesPolicy = React.lazy(() => import("./pages/CookiesPolicy"));
 const NotFound = React.lazy(() => import("./pages/NotFound"));
+const PublicProfile = React.lazy(() => import("./pages/PublicProfile"));
 const SearchResults = React.lazy(() => import("./pages/SearchResults"));
 const PublicProfileBySlug = React.lazy(() => import("./pages/PublicProfileBySlug"));
 // Dashboard Pages
 const DashboardSwitcher = React.lazy(() => import("./pages/DashboardSwitcher"));
 const SettingsSwitcher = React.lazy(() => import("./pages/SettingsSwitcher"));
 const Profile = React.lazy(() => import("./pages/individual/Profile"));
+const UpcomingInterviews = React.lazy(() => import("./pages/individual/UpcomingInterviews"));
+const InterviewHistory = React.lazy(() => import("./pages/individual/InterviewHistory"));
 const Jobs = React.lazy(() => import("./pages/individual/Jobs"));
 const Analytics = React.lazy(() => import("./pages/individual/Analytics"));
 const ResumeBuilder = React.lazy(() => import("./pages/individual/ResumeBuilder"));
@@ -96,35 +96,6 @@ const PageOverview = React.lazy(() => import("./pages/page/Overview"));
 const PageProfileEditor = React.lazy(() => import("./pages/page/PageProfile"));
 const PageVisibility = React.lazy(() => import("./pages/page/Visibility"));
 const PageSettings = React.lazy(() => import("./pages/page/Settings"));
-
-function RoleAwareWorkspaceRoute({ org, individual, fallback = null }) {
-  const [role, setRole] = useState(
-    typeof window !== "undefined" ? localStorage.getItem("authRole") : null
-  );
-  const [loading, setLoading] = useState(!role);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (role) return undefined;
-    (async () => {
-      try {
-        const user = await verifyTokenWithServer();
-        if (!cancelled) setRole(user?.role || localStorage.getItem("authRole") || null);
-      } catch {
-        if (!cancelled) setRole(localStorage.getItem("authRole") || null);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [role]);
-
-  if (loading) return fallback;
-  if (role === "organization") return org;
-  return individual;
-}
 
 
 function InterviewAnalysisRedirect() {
@@ -183,33 +154,29 @@ function LegacyOrgIdRedirect() {
 
   useEffect(() => {
     let cancelled = false;
-    const controller = new AbortController();
-    if (!orgId) return undefined;
-    (async () => {
-      try {
-        const res = await fetch(`${getBackendUrl()}/api/organizations/${orgId}`, {
-          credentials: "include",
-          headers: getAuthHeaders(),
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error("not found");
-        const data = await res.json().catch(() => null);
+    if (!orgId) return;
+    fetch(`${getBackendUrl()}/api/organizations/${orgId}`, {
+      credentials: "include",
+      headers: getAuthHeaders(),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
         if (cancelled) return;
-        if (data?.slug) setSlug(data.slug);
+        if (d?.slug) setSlug(d.slug);
         else setFailed(true);
-      } catch (err) {
-        if (cancelled || err?.name === "AbortError") return;
-        setFailed(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
+      })
+      .catch(() => !cancelled && setFailed(true))
+    return () => { cancelled = true; };
   }, [orgId]);
 
-  if (failed) return <Navigate to="/org/jobs" replace />;
-  if (slug) return <Navigate to={orgPath({ slug, id: orgId })} replace />;
+  if (slug) return <Navigate to={`/org/${slug}`} replace />;
+  if (failed) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+        <p className="text-sm text-gray-600">That company page could not be found.</p>
+      </div>
+    );
+  }
   return (
     <div className="min-h-[40vh] flex items-center justify-center">
       <MenteeLoader size={48} />
@@ -337,19 +304,18 @@ function App() {
   return (
     <Router>
       <ToastProvider>
-        <ThemeProvider>
-          <AuthVerifier />
-          <AuthExpiryRedirect />
-          <RateLimitNotifier />
-          <ScrollToTop />
-          <Suspense
-            fallback={
-              <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-                <MenteeLoader size={48} />
-              </div>
-            }
-          >
-          <Routes>
+        <AuthVerifier />
+        <AuthExpiryRedirect />
+        <RateLimitNotifier />
+        <ScrollToTop />
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+              <MenteeLoader size={48} />
+            </div>
+          }
+        >
+        <Routes>
           {/* Public Routes */}
           <Route path="/" element={<RecruAILanding />} />
           <Route path="/register" element={<Register />} />
@@ -366,7 +332,6 @@ function App() {
             }
           />
           <Route path="/contact" element={<ContactUs />} />
-          <Route path="/about" element={<AboutUs />} />
           <Route path="/terms" element={<TermsAndConditions />} />
           <Route path="/privacy" element={<PrivacyPolicy />} />
           <Route path="/blog" element={<Blog />} />
@@ -416,9 +381,22 @@ function App() {
               </ProtectedRoute>
             }
           />
-          {/* One interviews surface: legacy sub-routes land on the index tabs. */}
-          <Route path="/in/interviews/upcoming" element={<Navigate to="/in/interviews" replace />} />
-          <Route path="/in/interviews/history" element={<Navigate to="/in/interviews?tab=history" replace />} />
+          <Route
+            path="/in/interviews/upcoming"
+            element={
+              <ProtectedRoute>
+                <UpcomingInterviews />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/in/interviews/history"
+            element={
+              <ProtectedRoute>
+                <InterviewHistory />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/in/jobs"
             element={
@@ -531,11 +509,7 @@ function App() {
             path="/billing"
             element={
               <ProtectedRoute>
-                <RoleAwareWorkspaceRoute
-                  org={<Navigate to="/org/billing" replace />}
-                  individual={<Billing audience="individual" />}
-                  fallback={<div className="min-h-[40vh] flex items-center justify-center"><MenteeLoader size={48} /></div>}
-                />
+                <Billing />
               </ProtectedRoute>
             }
           />
@@ -551,9 +525,7 @@ function App() {
             path="/org/interviews"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <InterviewManagement />
-                </RequireOrganization>
+                <InterviewManagement />
               </ProtectedRoute>
             }
           />
@@ -561,11 +533,7 @@ function App() {
             path="/org/browse"
             element={
               <ProtectedRoute>
-                <RoleAwareWorkspaceRoute
-                  org={<RequireOrganization><BrowseOrganizations audience="organization" /></RequireOrganization>}
-                  individual={<BrowseOrganizations audience="individual" />}
-                  fallback={<div className="min-h-[40vh] flex items-center justify-center"><MenteeLoader size={48} /></div>}
-                />
+                <BrowseOrganizations />
               </ProtectedRoute>
             }
           />
@@ -573,9 +541,7 @@ function App() {
             path="/org/hire"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <HirePeople />
-                </RequireOrganization>
+                <HirePeople />
               </ProtectedRoute>
             }
           />
@@ -583,9 +549,7 @@ function App() {
             path="/org/pipeline"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <Pipeline />
-                </RequireOrganization>
+                <Pipeline />
               </ProtectedRoute>
             }
           />
@@ -593,9 +557,7 @@ function App() {
             path="/org/reports"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <Reports />
-                </RequireOrganization>
+                <Reports />
               </ProtectedRoute>
             }
           />
@@ -603,9 +565,7 @@ function App() {
             path="/org/integrations"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <Integrations />
-                </RequireOrganization>
+                <Integrations />
               </ProtectedRoute>
             }
           />
@@ -613,9 +573,7 @@ function App() {
             path="/org/insights"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <Insights />
-                </RequireOrganization>
+                <Insights />
               </ProtectedRoute>
             }
           />
@@ -623,9 +581,7 @@ function App() {
             path="/org/team"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <TeamMembers />
-                </RequireOrganization>
+                <TeamMembers />
               </ProtectedRoute>
             }
           />
@@ -633,9 +589,7 @@ function App() {
             path="/org/user/:userId"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <UserProfile />
-                </RequireOrganization>
+                <UserProfile />
               </ProtectedRoute>
             }
           />
@@ -643,9 +597,7 @@ function App() {
             path="/org/candidate-analysis"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <CandidateAnalysis />
-                </RequireOrganization>
+                <CandidateAnalysis />
               </ProtectedRoute>
             }
           />
@@ -653,9 +605,7 @@ function App() {
             path="/org/candidate-analysis/:userId"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <CandidateAnalysis />
-                </RequireOrganization>
+                <CandidateAnalysis />
               </ProtectedRoute>
             }
           />
@@ -663,9 +613,7 @@ function App() {
             path="/org/jobs"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <JobPosts />
-                </RequireOrganization>
+                <JobPosts />
               </ProtectedRoute>
             }
           />
@@ -673,9 +621,7 @@ function App() {
             path="/org/jobs/:id"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <JobPostDetails />
-                </RequireOrganization>
+                <JobPostDetails />
               </ProtectedRoute>
             }
           />
@@ -683,9 +629,7 @@ function App() {
             path="/org/ai-agents"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <AIAgents />
-                </RequireOrganization>
+                <AIAgents />
               </ProtectedRoute>
             }
           />
@@ -693,9 +637,7 @@ function App() {
             path="/org/candidates"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <Candidates />
-                </RequireOrganization>
+                <Candidates />
               </ProtectedRoute>
             }
           />
@@ -703,9 +645,7 @@ function App() {
             path="/org/billing"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <Billing />
-                </RequireOrganization>
+                <Billing />
               </ProtectedRoute>
             }
           />
@@ -713,9 +653,7 @@ function App() {
             path="/org/analytics"
             element={
               <ProtectedRoute>
-                <RequireOrganization>
-                  <OrganizationAnalytics />
-                </RequireOrganization>
+                <OrganizationAnalytics />
               </ProtectedRoute>
             }
           />
@@ -812,22 +750,7 @@ function App() {
             path="/org/:slug"
             element={
               <ProtectedRoute>
-                <RoleAwareWorkspaceRoute
-                  org={
-                    <RequireOrganization>
-                      <OrgAppShell title="Organization">
-                        <OrganizationProfile embedded />
-                      </OrgAppShell>
-                    </RequireOrganization>
-                  }
-                  individual={
-                    <AppShell>
-                      <CenterBar title="Organization" backTo="/org/browse" backLabel="Back to organizations" />
-                      <OrganizationProfile embedded backTo="/org/browse" backLabel="Back to organizations" />
-                    </AppShell>
-                  }
-                  fallback={<div className="min-h-[40vh] flex items-center justify-center"><MenteeLoader size={48} /></div>}
-                />
+                <OrganizationProfile />
               </ProtectedRoute>
             }
           />
@@ -888,7 +811,7 @@ function App() {
             path="/page/posts"
             element={
               <ProtectedRoute>
-                <PageManagerLayout>
+                <PageManagerLayout title="Job posts" subtitle="Every role you've published.">
                   <JobPosts />
                 </PageManagerLayout>
               </ProtectedRoute>
@@ -908,7 +831,7 @@ function App() {
             path="/page/candidates"
             element={
               <ProtectedRoute>
-                <PageManagerLayout>
+                <PageManagerLayout title="Candidates" subtitle="People you can hire.">
                   <Candidates />
                 </PageManagerLayout>
               </ProtectedRoute>
@@ -918,7 +841,7 @@ function App() {
             path="/page/interviews"
             element={
               <ProtectedRoute>
-                <PageManagerLayout>
+                <PageManagerLayout title="Interviews" subtitle="Scheduled and completed sessions.">
                   <InterviewManagement />
                 </PageManagerLayout>
               </ProtectedRoute>
@@ -928,7 +851,7 @@ function App() {
             path="/page/pipeline"
             element={
               <ProtectedRoute>
-                <PageManagerLayout>
+                <PageManagerLayout title="Pipeline" subtitle="Applications from applied to hired.">
                   <Pipeline />
                 </PageManagerLayout>
               </ProtectedRoute>
@@ -938,7 +861,7 @@ function App() {
             path="/page/analytics"
             element={
               <ProtectedRoute>
-                <PageManagerLayout>
+                <PageManagerLayout title="Analytics" subtitle="How your hiring is performing.">
                   <OrganizationAnalytics />
                 </PageManagerLayout>
               </ProtectedRoute>
@@ -948,7 +871,7 @@ function App() {
             path="/page/agents"
             element={
               <ProtectedRoute>
-                <PageManagerLayout>
+                <PageManagerLayout title="AI agents" subtitle="Automations for your hiring process.">
                   <AIAgents />
                 </PageManagerLayout>
               </ProtectedRoute>
@@ -958,7 +881,7 @@ function App() {
             path="/page/team"
             element={
               <ProtectedRoute>
-                <PageManagerLayout>
+                <PageManagerLayout title="Team members" subtitle="Who can administer this page.">
                   <TeamMembers />
                 </PageManagerLayout>
               </ProtectedRoute>
@@ -968,7 +891,7 @@ function App() {
             path="/page/billing"
             element={
               <ProtectedRoute>
-                <PageManagerLayout>
+                <PageManagerLayout title="Billing" subtitle="Payment methods and invoices.">
                   <Billing />
                 </PageManagerLayout>
               </ProtectedRoute>
@@ -978,12 +901,11 @@ function App() {
               segment above wins, so a slug can never shadow a real page. */}
           <Route path="/in/:slug" element={<PublicProfileBySlug />} />
           {/* Public profile by slug — kept last so static routes win. */}
-          <Route path="/:slug" element={<PublicProfileBySlug />} />
+          <Route path="/:slug" element={<PublicProfile />} />
           {/* 404 Route - must be last */}
           <Route path="*" element={<NotFound />} />
         </Routes>
         </Suspense>
-        </ThemeProvider>
       </ToastProvider>
     </Router>
   );
