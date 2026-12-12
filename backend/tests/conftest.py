@@ -160,6 +160,9 @@ class TestConfig:
     PASSWORD_REQUIRE_SPECIAL = False
     MAX_LOGIN_ATTEMPTS = 5
     LOCKOUT_DURATION_MINUTES = 15
+    # Hermetic tests: no calls to the Have I Been Pwned API. The dedicated
+    # tests enable it and mock the HTTP layer.
+    PASSWORD_BREACH_CHECK_ENABLED = False
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=15)
     REFRESH_TOKEN_TTL_DAYS = 30
     REFRESH_REUSE_GRACE_SECONDS = 10

@@ -123,6 +123,10 @@ def change_password():
     new_password = (data or {}).get("new_password", "") or ""
     if not current_password or not new_password:
         return jsonify({"error": "current_password and new_password are required"}), 400
+    if current_app.config.get("PASSWORD_BREACH_CHECK_ENABLED", True):
+        from ...utils.password_breach import is_password_breached
+        if is_password_breached(new_password):
+            return jsonify({"error": "This password has appeared in a data breach. Please choose a different one."}), 400
     if not user.check_password(current_password):
         db.session.commit()
         log_security_event("password_change_failed", user_id=user.id, ip_address=request.remote_addr)

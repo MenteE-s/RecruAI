@@ -184,6 +184,11 @@ def reset_password():
         )
         return _invalid_reset_response()
 
+    if current_app.config.get("PASSWORD_BREACH_CHECK_ENABLED", True):
+        from ...utils.password_breach import is_password_breached
+        if is_password_breached(new_password):
+            return jsonify({"error": "This password has appeared in a data breach. Please choose a different one."}), 400
+
     try:
         user.set_password(new_password)
         # Revoke every token issued before this reset. New logins receive the
