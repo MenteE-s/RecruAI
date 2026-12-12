@@ -29,7 +29,13 @@ function loadGis() {
  * then issues the same session as a password login. Hidden entirely unless
  * REACT_APP_GOOGLE_CLIENT_ID is configured.
  */
-export default function GoogleSignInButton({ onSuccess, text = "continue_with" }) {
+export default function GoogleSignInButton({
+  onSuccess,
+  text = "continue_with",
+  endpoint = "/api/auth/google",
+  showDivider = true,
+  successMessage = "Signed in with Google",
+}) {
   const containerRef = useRef(null);
   const [busy, setBusy] = useState(false);
   const { showToast } = useToast();
@@ -43,7 +49,7 @@ export default function GoogleSignInButton({ onSuccess, text = "continue_with" }
       if (!response?.credential) return;
       setBusy(true);
       try {
-        const res = await fetch(`${getBackendUrl()}/api/auth/google`, {
+        const res = await fetch(`${getBackendUrl()}${endpoint}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
@@ -59,9 +65,10 @@ export default function GoogleSignInButton({ onSuccess, text = "continue_with" }
           });
           return;
         }
-        setAuthSession(data.access_token, data.user);
+        // Login returns tokens; the link endpoint returns only a message.
+        if (data.access_token) setAuthSession(data.access_token, data.user);
         showToast({
-          message: "Signed in with Google",
+          message: successMessage,
           type: "success",
           position: "side",
           duration: 2200,
@@ -115,13 +122,15 @@ export default function GoogleSignInButton({ onSuccess, text = "continue_with" }
 
   return (
     <div className="mt-6">
-      <div className="flex items-center gap-3">
-        <div className="h-px flex-1 bg-line" />
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-          or
-        </span>
-        <div className="h-px flex-1 bg-line" />
-      </div>
+      {showDivider && (
+        <div className="flex items-center gap-3">
+          <div className="h-px flex-1 bg-line" />
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+            or
+          </span>
+          <div className="h-px flex-1 bg-line" />
+        </div>
+      )}
       <div
         ref={containerRef}
         className={`mt-4 flex justify-center ${busy ? "pointer-events-none opacity-60" : ""}`}

@@ -218,3 +218,141 @@ def test_google_refuses_deleted_account(
 
     resp = client.post("/api/auth/google", json={"credential": "valid"})
     assert resp.status_code == 410
+
+
+# --- origin check (G6) ------------------------------------------------------
+
+
+def test_google_rejects_foreign_origin(client):
+    resp = client.post(
+        "/api/auth/google",
+        json={"credential": "x"},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert resp.status_code == 403
+    assert resp.get_json()["code"] == "origin_not_allowed"
+
+
+def test_google_accepts_configured_origin(client, google_enabled):
+    resp = client.post(
+        "/api/auth/google",
+        json={"credential": "x"},
+        headers={"Origin": "http://localhost:3000"},
+    )
+    # Origin is fine; the token is not.
+    assert resp.status_code == 401
+
+
+# --- linked accounts (G7) ----------------------------------------------------
+
+
+def test_identities_require_auth(client):
+    assert client.get("/api/auth/identities").status_code == 401
+
+
+def test_identities_empty_for_password_user(client, auth_headers, make_user):
+    user = make_user()
+    resp = client.get("/api/auth/identities", headers=auth_headers(user))
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["identities"] == []
+    assert body["has_password"] is True
+
+
+def test_link_google_success(client, google_enabled, valid_claims, auth_headers, make_user):
+    from backend.models import AuthIdentity
+
+    user = make_user(email="google.user@example.com")
+    resp = client.post(
+        "/api/auth/google/link",
+        json={"credential": "valid"},
+        headers=auth_headers(user),
+    )
+    assert resp.status_code == 200
+    identity = AuthIdentity.query.filter_by(
+        provider="google", provider_user_id="google-sub-123"
+    ).first()
+    assert identity is not None and identity.user_id == user.id
+
+
+def test_link_google_is_idempotent(
+    client, google_enabled, valid_claims, auth_headers, make_user
+):
+    user = make_user(email="google.user@example.com")
+    h = auth_headers(user)
+    assert client.post("/api/auth/google/link", json={"credential": "v"}, headers=h).status_code == 200
+    assert client.post("/api/auth/google/link", json={"credential": "v"}, headers=h).status_code == 200
+
+
+def test_link_google_rejects_email_mismatch(
+    client, google_enabled, valid_claims, auth_headers, make_user
+):
+    from backend.models import AuthIdentity
+
+    user = make_user(email="someone.else@example.com")
+    resp = client.post(
+        "/api/auth/google/link",
+        json={"credential": "valid"},
+        headers=auth_headers(user),
+    )
+    assert resp.status_code == 409
+    assert resp.get_json()["code"] == "google_email_mismatch"
+    assert AuthIdentity.query.count() == 0
+
+
+def test_link_google_rejects_identity_of_another_user(
+    client, google_enabled, valid_claims, auth_headers, make_user
+):
+    from backend.extensions import db
+    from backend.models import AuthIdentity
+
+    owner = make_user(email="owner@example.com")
+    db.session.add(
+        AuthIdentity(
+            provider="google",
+            provider_user_id="google-sub-123",
+            user_id=owner.id,
+            email="google.user@example.com",
+        )
+    )
+    db.session.commit()
+
+    other = make_user(email="google.user@example.com")
+    resp = client.post(
+        "/api/auth/google/link",
+        json={"credential": "valid"},
+        headers=auth_headers(other),
+    )
+    assert resp.status_code == 409
+    assert resp.get_json()["code"] == "google_already_linked"
+
+
+def test_unlink_google_success(client, auth_headers, make_user):
+    from backend.extensions import db
+    from backend.models import AuthIdentity
+
+    user = make_user()
+    identity = AuthIdentity(
+        provider="google", provider_user_id="sub-1", user_id=user.id
+    )
+    db.session.add(identity)
+    db.session.commit()
+
+    resp = client.delete("/api/auth/identities/google", headers=auth_headers(user))
+    assert resp.status_code == 200
+    assert AuthIdentity.query.count() == 0
+
+
+def test_unlink_google_refuses_last_auth_method(client, auth_headers, make_user):
+    from backend.extensions import db
+    from backend.models import AuthIdentity
+
+    user = make_user(password=None)  # Google-only account
+    db.session.add(
+        AuthIdentity(provider="google", provider_user_id="sub-2", user_id=user.id)
+    )
+    db.session.commit()
+
+    resp = client.delete("/api/auth/identities/google", headers=auth_headers(user))
+    assert resp.status_code == 400
+    assert resp.get_json()["code"] == "last_auth_method"

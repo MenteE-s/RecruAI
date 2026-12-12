@@ -6,6 +6,7 @@ import TimezoneSelector from "../../components/ui/TimezoneSelector";
 import PaymentMethods from "../../components/ui/PaymentMethods";
 import { BILLING_BETA_MESSAGE, BILLING_ENABLED } from "../../utils/billing";
 import OtpVerify from "../../components/auth/OtpVerify";
+import ConnectedAccounts from "../../components/auth/ConnectedAccounts";
 import { useToast } from "../../components/ui/ToastContext";
 import {
   FiUser,
@@ -901,6 +902,8 @@ export default function Settings() {
 
             {active === "security" && (
               <div className="divide-y divide-gray-100">
+                <ConnectedAccounts />
+
                 <div className="py-3">
                   <p className="text-[13px] font-semibold text-gray-900">Your data</p>
                   <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">

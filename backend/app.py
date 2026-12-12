@@ -427,6 +427,8 @@ def create_app(config_object: object | None = None):
 		_limit("api.login", "10 per minute")
 		_limit("api.register", "5 per minute")
 		_limit("api.google_login", "10 per minute")
+		_limit("api.link_google_identity", "10 per minute")
+		_limit("api.unlink_google_identity", "10 per minute")
 		_limit("api.refresh_session", "60 per minute")
 		_limit("api.logout", "30 per minute")
 		_limit("api.get_me", "100 per minute")
