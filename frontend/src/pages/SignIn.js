@@ -15,6 +15,7 @@ import { useToast } from "../components/ui/ToastContext";
 import { getBackendUrl, getSafeNextPath, setAuthSession } from "../utils/auth";
 import OtpVerify from "../components/auth/OtpVerify";
 import AuthLayout from "../components/auth/AuthLayout";
+import GoogleSignInButton from "../components/auth/GoogleSignInButton";
 
 const inputCls =
   "block w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink placeholder-gray-400 outline-none transition-all focus:border-brand focus:ring-2 focus:ring-brand/20 shadow-s5";
@@ -329,6 +330,11 @@ export default function SignIn() {
               {loading ? "Signing in…" : "Sign in to RecruAI"}
             </button>
           </form>
+
+          <GoogleSignInButton
+            text="signin_with"
+            onSuccess={() => navigate(nextPath || "/feed", { replace: true })}
+          />
 
           <p className="mt-6 text-center text-xs leading-relaxed text-gray-500">
             By continuing you agree to our{" "}

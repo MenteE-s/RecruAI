@@ -1,6 +1,7 @@
 from .user import User
 from .email_otp import EmailOtp
 from .refresh_token import RefreshToken
+from .auth_identity import AuthIdentity
 from .organization import Organization
 from .organization_invitation import OrganizationInvitation
 from .team_member import TeamMember

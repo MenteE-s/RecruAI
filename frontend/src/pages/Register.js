@@ -15,6 +15,7 @@ import { useToast } from "../components/ui/ToastContext";
 import { getBackendUrl, setAuthSession } from "../utils/auth";
 import OtpVerify from "../components/auth/OtpVerify";
 import AuthLayout from "../components/auth/AuthLayout";
+import GoogleSignInButton from "../components/auth/GoogleSignInButton";
 
 const HIGHLIGHTS = [
   { icon: FileText, title: "ATS-optimized CVs", text: "Rewrites that pass screening filters." },
@@ -355,6 +356,11 @@ export default function Register() {
               {loading ? "Creating…" : "Create account"}
             </button>
           </form>
+
+          <GoogleSignInButton
+            text="signup_with"
+            onSuccess={() => navigate("/feed", { replace: true })}
+          />
 
           <p className="mt-6 text-center text-xs leading-relaxed text-gray-500">
             By continuing you agree to our{" "}

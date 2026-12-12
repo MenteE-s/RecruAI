@@ -98,6 +98,12 @@ class Config:
     REFRESH_COOKIE_DOMAIN = os.getenv("REFRESH_COOKIE_DOMAIN") or None
     REFRESH_REUSE_GRACE_SECONDS = int(os.getenv("REFRESH_REUSE_GRACE_SECONDS", "10"))
 
+    # Google sign-in (OIDC). The SPA gets a Google ID token via Google Identity
+    # Services and posts it to /api/auth/google; the backend verifies it against
+    # Google's JWKS. No client secret is used or shipped to the browser.
+    GOOGLE_OAUTH_ENABLED = os.getenv("GOOGLE_OAUTH_ENABLED", "0") == "1"
+    GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+
     # Kafka configuration. Toggle with KAFKA_ENABLED=1 (needs a reachable
     # broker at KAFKA_BOOTSTRAP_SERVERS); default off for small hosts.
     KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
@@ -414,5 +420,8 @@ def validate_production_config(config=None) -> list:
             "LIVEKIT_API_KEY is unset; video endpoints will report unconfigured "
             "(expected while VIDEO_ENABLED=0)."
         )
+
+    if get("GOOGLE_OAUTH_ENABLED"):
+        required("GOOGLE_CLIENT_ID")
 
     return warnings
