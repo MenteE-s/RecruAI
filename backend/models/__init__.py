@@ -10,6 +10,7 @@ from .interview_analysis import InterviewAnalysis
 from .interview_decision_history import InterviewDecisionHistory
 from .post import Post
 from .application import Application
+from .application_stage_history import ApplicationStageHistory
 from .saved_job import SavedJob
 from .company_follow import CompanyFollow
 from .message import Message

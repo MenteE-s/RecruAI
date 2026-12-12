@@ -3,7 +3,7 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from .. import api_bp
 from ...utils.timezone_utils import utc_now_iso, utc_iso
 from ...extensions import db
-from ...models import Application, Post, Interview, TeamMember, User
+from ...models import Application, ApplicationStageHistory, Post, Interview, TeamMember, User
 from ...utils.org_permissions import (
     HIRING_MANAGE,
     HIRING_VIEW,
@@ -15,6 +15,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import selectinload
 from ...utils.pagination import Pagination, get_pagination_params, paginated_response, apply_filters_and_sorting, get_request_filters, get_sorting_params
 from ...utils.kafka_service import kafka_service as kafka
+from ...utils.application_history import record_transition, snapshot
 from ...utils.cache import (
     invalidate_job_cache,
     cache_get,
@@ -306,6 +307,7 @@ def update_application_status(app_id):
     application = db.get_or_404(Application, app_id)
     if not _can_manage_post(_current_user(), application.post):
         return jsonify({"error": "Forbidden for this organization"}), 403
+    before = snapshot(application)
     payload = request.get_json(silent=True) or {}
     allowed_statuses = {"pending", "reviewed", "accepted", "rejected", "withdrawn"}
     allowed_stages = {"applied", "screening", "interview_scheduled", "interview_completed",
@@ -323,6 +325,9 @@ def update_application_status(app_id):
         if not isinstance(payload["onboarded"], bool):
             return jsonify({"error": "onboarded must be true or false"}), 400
         application.onboarded = payload["onboarded"]
+    record_transition(
+        application, before, source="org", changed_by_user_id=_current_user().id
+    )
     db.session.commit()
     
     # Emit Kafka event for application status/stage update
@@ -347,6 +352,7 @@ def mark_application_onboarded(app_id):
     if not _can_manage_post(_current_user(), application.post):
         return jsonify({"error": "Forbidden for this organization"}), 403
     application.onboarded = True
+    before = snapshot(application)
     application.pipeline_stage = "hired"  # Update pipeline stage to hired when onboarded
     
     # Check if team member already exists
@@ -365,6 +371,9 @@ def mark_application_onboarded(app_id):
         )
         db.session.add(team_member)
     
+    record_transition(
+        application, before, source="org", changed_by_user_id=_current_user().id
+    )
     db.session.commit()
     if not existing_team_member:
         invalidate_membership_caches(application.user_id, application.post.organization_id)
@@ -481,7 +490,28 @@ def update_pipeline_stage(app_id):
     if new_stage not in valid_stages:
         return jsonify({"error": "Invalid pipeline stage"}), 400
 
+    before = snapshot(application)
     application.pipeline_stage = new_stage
+    record_transition(
+        application, before, source="org", changed_by_user_id=_current_user().id
+    )
     db.session.commit()
 
     return jsonify(application.to_dict()), 200
+
+
+@api_bp.route("/applications/<int:app_id>/history", methods=["GET"])
+@jwt_required()
+def get_application_history(app_id):
+    """Status/stage audit trail. Visible to the candidate or the hiring team."""
+    application = db.get_or_404(Application, app_id)
+    user = _current_user()
+    is_owner = user is not None and application.user_id == user.id
+    if not is_owner and not _can_view_post(user, application.post):
+        return jsonify({"error": "Forbidden for this organization"}), 403
+    rows = (
+        ApplicationStageHistory.query.filter_by(application_id=app_id)
+        .order_by(ApplicationStageHistory.created_at, ApplicationStageHistory.id)
+        .all()
+    )
+    return jsonify({"history": [row.to_dict() for row in rows]}), 200
