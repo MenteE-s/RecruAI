@@ -13,6 +13,7 @@ import {
 } from "react-router-dom";
 import "./App.css";
 import { ToastProvider, useToast } from "./components/ui/ToastContext";
+import ErrorBoundary from "./components/ErrorBoundary";
 import ProtectedRoute from "./components/ProtectedRoute";
 import PageManagerLayout from "./components/page/PageManagerLayout";
 import { verifyTokenWithServer } from "./utils/auth";
@@ -308,7 +309,8 @@ function App() {
         <AuthExpiryRedirect />
         <RateLimitNotifier />
         <ScrollToTop />
-        <Suspense
+        <ErrorBoundary>
+          <Suspense
           fallback={
             <div className="min-h-screen bg-gray-50 flex items-center justify-center">
               <MenteeLoader size={48} />
@@ -906,6 +908,7 @@ function App() {
           <Route path="*" element={<NotFound />} />
         </Routes>
         </Suspense>
+        </ErrorBoundary>
       </ToastProvider>
     </Router>
   );
