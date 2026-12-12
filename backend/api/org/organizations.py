@@ -8,7 +8,7 @@ from ...utils.timezone_utils import is_valid_timezone, get_current_time_info, ut
 from ...utils.kafka_service import kafka_service as kafka
 from ...utils.outbox import enqueue_email, EMAIL_INVITATION
 from ...utils.cache import cached, invalidate_org_cache
-from ...utils.security import sanitize_input, log_security_event, validate_email
+from ...utils.security import sanitize_input, log_security_event, validate_email, escape_like
 from ...utils.org_permissions import (
     ORG_EDIT,
     ORG_VIEW,
@@ -497,10 +497,10 @@ def suggest_organizations():
         return jsonify([]), 200
     ql = q.lower()
     exact = func.lower(Organization.name) == ql
-    prefix = func.lower(Organization.name).like(ql + "%")
+    prefix = func.lower(Organization.name).like(escape_like(ql) + "%", escape="\\")
     # A page whose admin set it to private must not surface in autocomplete.
     orgs = (Organization.query
-            .filter(Organization.name.ilike(f"%{q}%"))
+            .filter(Organization.name.ilike(f"%{escape_like(q)}%", escape="\\"))
             .filter(Organization.is_public.is_(True))
             .order_by(exact.desc(), prefix.desc(), Organization.name.asc())
             .limit(limit).all())

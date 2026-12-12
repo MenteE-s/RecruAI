@@ -91,6 +91,20 @@ def validate_email(email: str) -> bool:
     email_regex = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
     return bool(re.match(email_regex, email)) and len(email) <= 254
 
+
+def escape_like(term: str) -> str:
+    """Escape LIKE/ILIKE wildcards so user input matches literally.
+
+    Use as ``column.ilike(f"%{escape_like(term)}%", escape="\\\\")`` so a
+    literal ``%`` or ``_`` cannot widen the match.
+    """
+    return (
+        (term or "")
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+
 def log_security_event(event_type: str, user_id: str = None, ip_address: str = None, details: dict = None, email: str = None):
     """
     Log security-related events

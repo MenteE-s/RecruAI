@@ -19,7 +19,7 @@ from ...utils.pagination import (
     get_pagination_params,
     paginated_response,
 )
-from ...utils.security import log_security_event, sanitize_input
+from ...utils.security import log_security_event, sanitize_input, escape_like
 
 
 def _bool_param(value, field):
@@ -141,8 +141,10 @@ def admin_list_users():
     query = User.query
     q = sanitize_input(request.args.get("q", "") or "", max_length=120).strip()
     if q:
-        like = f"%{q}%"
-        query = query.filter((User.email.ilike(like)) | (User.name.ilike(like)))
+        like = f"%{escape_like(q)}%"
+        query = query.filter(
+            (User.email.ilike(like, escape="\\")) | (User.name.ilike(like, escape="\\"))
+        )
     plan = (request.args.get("plan") or "").strip()
     if plan in ("trial", "active", "expired", "cancelled"):
         query = query.filter(User.subscription_status == plan)
@@ -250,7 +252,7 @@ def admin_list_organizations():
     query = Organization.query
     q = sanitize_input(request.args.get("q", "") or "", max_length=120).strip()
     if q:
-        query = query.filter(Organization.name.ilike(f"%{q}%"))
+        query = query.filter(Organization.name.ilike(f"%{escape_like(q)}%", escape="\\"))
     pagination = Pagination(query.order_by(Organization.id.desc()), page=page, per_page=per_page).paginate()
     return jsonify(paginated_response(
         pagination["items"], pagination["pagination"], item_serializer=_org_admin_dict
