@@ -5,6 +5,7 @@ from ...extensions import db
 from ...models import Interview, InterviewAnalysis, Message, ConversationMessage, User
 from ...ai_service import get_ai_service
 from ...utils.ai_budget import AIBudgetError
+from ...utils.prompt_safety import UNTRUSTED_GUARD, wrap_untrusted
 from ...utils.org_permissions import (
     ANALYTICS_VIEW,
     INTERVIEWS_MANAGE,
@@ -146,6 +147,7 @@ Return ONLY this JSON structure:
     "strengths": ["<specific strength 1>", "<specific strength 2>", "<specific strength 3>"],
     "improvements": ["<specific improvement 1>", "<specific improvement 2>", "<specific improvement 3>"]
 }"""
+        system_prompt = UNTRUSTED_GUARD + "\n\n" + system_prompt
 
         user_prompt = f"""Analyze this interview conversation:
 
@@ -154,7 +156,7 @@ Interview Details:
 - Description: {interview.description or 'Not specified'}
 
 Conversation:
-{conversation_text}
+{wrap_untrusted(conversation_text)}
 
 Provide a detailed analysis with accurate scores based on the actual content and quality of responses."""
 
