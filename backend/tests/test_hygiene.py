@@ -17,7 +17,7 @@ BACKEND = REPO / "backend"
 def _python_files():
     return [
         p for p in BACKEND.rglob("*.py")
-        if ".venv" not in p.parts and "__pycache__" not in p.parts
+        if not {".venv", "venv"} & set(p.parts) and "__pycache__" not in p.parts
     ]
 
 

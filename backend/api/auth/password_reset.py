@@ -18,7 +18,7 @@ Security rules:
 import time
 from datetime import datetime
 
-from flask import request, jsonify
+from flask import request, jsonify, current_app
 
 from .. import api_bp
 from ...extensions import db
