@@ -62,10 +62,14 @@ def mint_token(user, interview) -> dict:
     if not is_configured():
         raise RuntimeError("LiveKit is not configured (LIVEKIT_URL/API_KEY/API_SECRET)")
     room = room_name(interview.id)
+    from datetime import timedelta
+
     token = (
         lk.AccessToken(cfg.LIVEKIT_API_KEY, cfg.LIVEKIT_API_SECRET)
         .with_identity(f"user_{user.id}")
         .with_name(user.name or user.email)
+        # Short TTL: a leaked token dies with the call window.
+        .with_ttl(timedelta(hours=2))
         .with_grants(lk.VideoGrants(
             room_join=True,
             room=room,

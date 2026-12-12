@@ -91,6 +91,66 @@ def validate_email(email: str) -> bool:
     email_regex = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
     return bool(re.match(email_regex, email)) and len(email) <= 254
 
+
+def escape_like(term: str) -> str:
+    """Escape LIKE/ILIKE wildcards so user input matches literally.
+
+    Use as ``column.ilike(f"%{escape_like(term)}%", escape="\\\\")`` so a
+    literal ``%`` or ``_`` cannot widen the match.
+    """
+    return (
+        (term or "")
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+
+
+def get_allowed_origins() -> set:
+    """Browser origins allowed to call the API (FRONTEND_ORIGIN, comma list)."""
+    raw = current_app.config.get("FRONTEND_ORIGIN", "") or ""
+    return {item.strip().rstrip("/") for item in raw.split(",") if item.strip()}
+
+
+def origin_allowed(origin: str = None) -> bool:
+    """True when the Origin is absent (non-browser) or allowlisted.
+
+    Browsers send Origin on cross-origin POSTs; a present-but-wrong value is
+    always rejected (CSRF defense for cookie-bearing endpoints).
+    """
+    from flask import has_request_context, request
+
+    if not has_request_context():
+        return True
+    if origin is None:
+        origin = request.headers.get("Origin")
+    if not origin:
+        return True
+    return origin.rstrip("/") in get_allowed_origins()
+
+
+def require_allowed_origin(view):
+    """Reject cross-origin browser requests before running the view."""
+    from functools import wraps
+
+    from flask import jsonify
+
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not origin_allowed():
+            return (
+                jsonify(
+                    {
+                        "error": "Cross-origin request is not allowed.",
+                        "code": "origin_not_allowed",
+                    }
+                ),
+                403,
+            )
+        return view(*args, **kwargs)
+
+    return wrapped
+
 def log_security_event(event_type: str, user_id: str = None, ip_address: str = None, details: dict = None, email: str = None):
     """
     Log security-related events

@@ -4,7 +4,7 @@ Provides efficient pagination for large datasets to prevent memory issues and im
 """
 
 from flask import request
-from sqlalchemy import desc, inspect
+from sqlalchemy import Boolean, Date, DateTime, Float, Integer, Numeric, desc, inspect
 from typing import Dict, List, Any, Tuple
 
 # Columns that must never be filterable/sortable via request params.
@@ -131,6 +131,49 @@ def paginated_response(items: List[Any], pagination: Dict[str, Any], item_serial
     }
 
 
+def _coerce_filter_value(column, value):
+    """Cast a query-string filter to the column type, or reject it.
+
+    Filters arrive as strings ("post_id=undefined"); comparing them against
+    an integer column is a database error, so invalid values are skipped
+    instead of bubbling up as a 500.
+
+    Returns (ok, coerced_value).
+    """
+    if not isinstance(value, str):
+        return True, value
+    coltype = getattr(column, "type", None)
+    if isinstance(coltype, Integer):
+        try:
+            return True, int(value)
+        except (TypeError, ValueError):
+            return False, None
+    if isinstance(coltype, Boolean):
+        low = value.lower()
+        if low in ("true", "1"):
+            return True, True
+        if low in ("false", "0"):
+            return True, False
+        return False, None
+    if isinstance(coltype, Float) or isinstance(coltype, Numeric):
+        try:
+            return True, float(value)
+        except (TypeError, ValueError):
+            return False, None
+    if isinstance(coltype, DateTime) or isinstance(coltype, Date):
+        from datetime import date, datetime
+
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError:
+            try:
+                parsed = date.fromisoformat(value)
+            except ValueError:
+                return False, None
+        return True, parsed
+    return True, value
+
+
 def apply_filters_and_sorting(query, model_class, filters: Dict[str, Any] = None, sort_by: str = None, sort_order: str = 'desc'):
     """
     Apply filters and sorting to a query
@@ -162,6 +205,9 @@ def apply_filters_and_sorting(query, model_class, filters: Dict[str, Any] = None
                 continue
             if hasattr(model_class, field) and value is not None:
                 column = getattr(model_class, field)
+                ok, value = _coerce_filter_value(column, value)
+                if not ok:
+                    continue
                 # Handle different filter types
                 if isinstance(value, str):
                     # Case-insensitive partial match for strings (escape wildcards)

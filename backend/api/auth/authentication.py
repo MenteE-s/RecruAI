@@ -8,7 +8,7 @@ from flask_jwt_extended import (
 from .. import api_bp
 from ...extensions import db
 from ...models import User
-from ...utils.security import log_security_event, sanitize_input
+from ...utils.security import log_security_event, sanitize_input, require_allowed_origin
 from ...utils.org_permissions import user_payload_with_access
 from ...utils.kafka_service import kafka_service
 from ...utils.cache import (
@@ -29,6 +29,7 @@ from .session import (
 )
 
 @api_bp.route("/auth/login", methods=["POST"])
+@require_allowed_origin
 def login():
     try:
         data = request.get_json()
@@ -122,6 +123,10 @@ def change_password():
     new_password = (data or {}).get("new_password", "") or ""
     if not current_password or not new_password:
         return jsonify({"error": "current_password and new_password are required"}), 400
+    if current_app.config.get("PASSWORD_BREACH_CHECK_ENABLED", True):
+        from ...utils.password_breach import is_password_breached
+        if is_password_breached(new_password):
+            return jsonify({"error": "This password has appeared in a data breach. Please choose a different one."}), 400
     if not user.check_password(current_password):
         db.session.commit()
         log_security_event("password_change_failed", user_id=user.id, ip_address=request.remote_addr)

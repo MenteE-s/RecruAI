@@ -1,6 +1,7 @@
 from .user import User
 from .email_otp import EmailOtp
 from .refresh_token import RefreshToken
+from .auth_identity import AuthIdentity
 from .organization import Organization
 from .organization_invitation import OrganizationInvitation
 from .team_member import TeamMember
@@ -9,6 +10,7 @@ from .interview_analysis import InterviewAnalysis
 from .interview_decision_history import InterviewDecisionHistory
 from .post import Post
 from .application import Application
+from .application_stage_history import ApplicationStageHistory
 from .saved_job import SavedJob
 from .company_follow import CompanyFollow
 from .message import Message

@@ -5,7 +5,7 @@ from flask import request, jsonify, make_response, current_app
 from .. import api_bp
 from ...extensions import db
 from ...models import User
-from ...utils.security import log_security_event, sanitize_input
+from ...utils.security import log_security_event, sanitize_input, require_allowed_origin
 from ...utils.kafka_service import kafka_service
 from ...utils.org_permissions import user_payload_with_access
 from ...utils.otp import issue_otp, check_otp, OTP_TTL_MINUTES
@@ -62,6 +62,7 @@ def request_email_otp():
 
 
 @api_bp.route("/auth/otp/verify", methods=["POST"])
+@require_allowed_origin
 def verify_email_otp():
     try:
         data = request.get_json()

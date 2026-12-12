@@ -22,7 +22,7 @@ from ...extensions import db
 from ...models import RefreshToken, User
 from ...utils.cache import invalidate_auth_cache
 from ...utils.org_permissions import user_payload_with_access
-from ...utils.security import log_security_event
+from ...utils.security import log_security_event, origin_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -184,24 +184,6 @@ def revoke_cookie_family():
     return True
 
 
-def _origin_allowed() -> bool:
-    """CSRF defense for cookie-bearing endpoints.
-
-    Browsers send Origin on cross-origin POSTs. A missing Origin is allowed for
-    non-browser clients and same-origin form posts; a present-but-wrong Origin
-    is always rejected.
-    """
-    origin = request.headers.get("Origin")
-    if not origin:
-        return True
-    allowed = {
-        item.strip().rstrip("/")
-        for item in current_app.config.get("FRONTEND_ORIGIN", "").split(",")
-        if item.strip()
-    }
-    return origin.rstrip("/") in allowed
-
-
 def _refresh_error(message: str, code: str, status: int = 401, clear_cookie: bool = True):
     response = jsonify({"error": message, "code": code})
     response.status_code = status
@@ -214,7 +196,7 @@ def _refresh_error(message: str, code: str, status: int = 401, clear_cookie: boo
 @api_bp.route("/auth/refresh", methods=["POST"])
 def refresh_session():
     """Rotate the refresh cookie and mint a new short-lived access token."""
-    if not _origin_allowed():
+    if not origin_allowed():
         return _refresh_error(
             "Cross-origin refresh is not allowed.", "origin_not_allowed", 403,
             clear_cookie=False,

@@ -19,6 +19,7 @@ import uuid
 from sqlalchemy import String, Text, select
 
 from backend.extensions import db
+from backend.utils.security import escape_like
 from backend.models import (
     Application,
     Interview,
@@ -161,7 +162,7 @@ def export_account_data(user: User) -> dict:
     # Invitations addressed to this email are the user's data too.
     inv = db.metadata.tables.get("organization_invitations")
     if inv is not None and "email" in inv.c:
-        stmt = select(inv).where(inv.c.email.ilike(user.email)).limit(1000)
+        stmt = select(inv).where(inv.c.email.ilike(escape_like(user.email), escape="\\")).limit(1000)
         rows = [_serialize_row(row) for row in db.session.execute(stmt).mappings()]
         if rows:
             tables["organization_invitations_addressed_to_you"] = rows

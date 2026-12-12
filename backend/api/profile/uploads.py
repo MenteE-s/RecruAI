@@ -221,20 +221,15 @@ def upload_profile_picture():
     if file.filename == '':
         return jsonify({'error': 'No file selected'}), 400
 
-    # Validate file type, size, and magic bytes (blocks polyglot/renamed files)
-    valid, ext_or_error = _validate_image_upload(file)
-    if not valid:
-        return jsonify({'error': ext_or_error}), 400
-    unique_filename = f"user_{user_id_int}_profile.{ext_or_error}"
-
-    # Save file (create the directory on fresh clones/containers)
-    upload_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'uploads', 'profile_pictures')
-    os.makedirs(upload_dir, exist_ok=True)
-    upload_path = os.path.join(upload_dir, unique_filename)
-    file.save(upload_path)
+    # Validate, re-encode (strips EXIF/GPS) and store under an opaque name.
+    from ...utils.uploads import store_upload
+    try:
+        relative_path = store_upload(file, "profile_pictures", kind="image")
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
 
     # Update user profile picture path
-    profile_picture_url = f"/uploads/profile_pictures/{unique_filename}"
+    profile_picture_url = f"/uploads/{relative_path}"
     user.profile_picture = profile_picture_url
     try:
         db.session.commit()
@@ -278,23 +273,15 @@ def upload_banner():
     if file.filename == '':
         return jsonify({'error': 'No file selected'}), 400
 
-    # Validate file type, size, and magic bytes (blocks polyglot/renamed files)
-    valid, ext_or_error = _validate_image_upload(file)
-    if not valid:
-        return jsonify({'error': ext_or_error}), 400
-    unique_filename = f"user_{user_id_int}_banner.{ext_or_error}"
-
-    # Create banners directory if it doesn't exist
-    banners_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'uploads', 'banners')
-    if not os.path.exists(banners_dir):
-        os.makedirs(banners_dir)
-
-    # Save file
-    upload_path = os.path.join(banners_dir, unique_filename)
-    file.save(upload_path)
+    # Validate, re-encode (strips EXIF/GPS) and store under an opaque name.
+    from ...utils.uploads import store_upload
+    try:
+        relative_path = store_upload(file, "banners", kind="image")
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
 
     # Update user banner path
-    banner_url = f"/uploads/banners/{unique_filename}"
+    banner_url = f"/uploads/{relative_path}"
     user.banner = banner_url
     try:
         db.session.commit()

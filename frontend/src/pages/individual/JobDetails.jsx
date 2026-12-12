@@ -94,6 +94,7 @@ export default function JobDetails() {
   };
 
   const checkSavedStatus = async () => {
+    if (!job?.id) return; // the job is still loading (job?.id would be "undefined")
     try {
       const response = await fetch(
         `${getBackendUrl()}/api/saved-jobs/check?post_id=${job?.id}`
@@ -108,6 +109,7 @@ export default function JobDetails() {
   };
 
   const checkAppliedStatus = async () => {
+    if (!job?.id) return; // the job is still loading (job?.id would be "undefined")
     try {
       const userId = await getCurrentUserId();
       if (!userId) return;

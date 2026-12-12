@@ -17,6 +17,10 @@ gunicorn>=21.2
 pytz>=2023.3
 APScheduler>=3.10
 requests>=2.28
+# Explicit: used by signed file links (utils/uploads.py).
+itsdangerous>=2.0
+# Image validation + metadata stripping for uploads (utils/uploads.py).
+pillow>=10,<12
 openai>=1.0
 groq>=0.4
 bcrypt>=4.0

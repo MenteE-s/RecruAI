@@ -3,11 +3,6 @@
   "name": "Create React App Sample",
   "icons": [
     {
-      "src": "mentee-logo.png",
-      "sizes": "any",
-      "type": "image/png"
-    },
-    {
       "src": "logo192.png",
       "type": "image/png",
       "sizes": "192x192"

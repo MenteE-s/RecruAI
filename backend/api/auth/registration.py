@@ -63,6 +63,12 @@ def register():
         if referred_by_user and referred_by_user.id != user.id:
             user.referred_by_user_id = referred_by_user.id
 
+    if current_app.config.get("PASSWORD_BREACH_CHECK_ENABLED", True):
+        from ...utils.password_breach import is_password_breached
+        if is_password_breached(password):
+            log_security_event("breached_password_registration", ip_address=request.remote_addr, email=email)
+            return jsonify({"error": "This password has appeared in a data breach. Please choose a different one."}), 400
+
     try:
         user.set_password(password)
     except ValueError as e:

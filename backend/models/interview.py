@@ -4,6 +4,22 @@ from backend.utils.timezone_utils import utc_iso
 from datetime import datetime, timezone
 
 
+def _signed_recording_url(path):
+    """Recordings are private: expose only a short-lived signed URL.
+
+    The raw path stays in the DB; playback links are minted per response so
+    they expire. Outside an app context return None rather than the raw path.
+    """
+    if not path:
+        return None
+    try:
+        from backend.utils.uploads import signed_file_url
+
+        return signed_file_url(path)
+    except Exception:
+        return None
+
+
 class Interview(db.Model):
     __tablename__ = "interviews"
 
@@ -149,7 +165,7 @@ class Interview(db.Model):
             "improvements": self._get_json_list(self.improvements),
             "organization": self.organization.name if self.organization else None,
             "organization_timezone": (self.organization.timezone or "UTC") if self.organization else "UTC",
-            "recording_url": self.recording_url,
+            "recording_url": _signed_recording_url(self.recording_url),
             "post_title": self.post.title if self.post else None,
             "user_name": self.user.name if self.user else None,
             "user_profile_picture": self.user.profile_picture if self.user else None,

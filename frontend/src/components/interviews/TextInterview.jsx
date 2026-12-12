@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import SafeMarkdown from "../ui/SafeMarkdown";
 import ThinkingDisplay from "./ThinkingDisplay";
 import { formatTime as formatTimeTz } from "../../utils/timezone";
 import { getBackendUrl } from "../../utils/auth";
@@ -291,9 +290,7 @@ const TextInterview = ({
                       className={`text-[15px] leading-relaxed markdown-content ${
                         shouldShowOnRight ? "prose-invert" : ""
                       }`}>
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {message.content}
-                      </ReactMarkdown>
+                      <SafeMarkdown>{message.content}</SafeMarkdown>
                     </div>
                   </div>
 

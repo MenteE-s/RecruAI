@@ -18,7 +18,7 @@ Security rules:
 import time
 from datetime import datetime
 
-from flask import request, jsonify
+from flask import request, jsonify, current_app
 
 from .. import api_bp
 from ...extensions import db
@@ -183,6 +183,11 @@ def reset_password():
             details={"reason": err},
         )
         return _invalid_reset_response()
+
+    if current_app.config.get("PASSWORD_BREACH_CHECK_ENABLED", True):
+        from ...utils.password_breach import is_password_breached
+        if is_password_breached(new_password):
+            return jsonify({"error": "This password has appeared in a data breach. Please choose a different one."}), 400
 
     try:
         user.set_password(new_password)

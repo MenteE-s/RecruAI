@@ -12,6 +12,7 @@ import {
 import { useToast } from "../components/ui/ToastContext";
 import { getBackendUrl, getSafeNextPath, setAuthSession } from "../utils/auth";
 import OtpVerify from "../components/auth/OtpVerify";
+import GoogleSignInButton from "../components/auth/GoogleSignInButton";
 
 const HIGHLIGHTS = [
   { icon: FiTarget, title: "AI-matched jobs", text: "Roles tailored to your skills, not keywords." },
@@ -253,6 +254,11 @@ export default function SignIn() {
                   {loading ? "Signing in…" : "Sign in"}
                 </button>
               </form>
+
+              <GoogleSignInButton
+                text="signin_with"
+                onSuccess={() => navigate(nextPath || "/feed", { replace: true })}
+              />
 
               <p className="mt-6 text-center text-xs leading-relaxed text-neutral-400">
                 By continuing you agree to our{" "}

@@ -35,21 +35,15 @@ def upload_organization_profile_image(org_id):
     if file.filename == '':
         return jsonify({'error': 'No file selected'}), 400
 
-    # Validate file type, size, and magic bytes (blocks polyglot/renamed files)
-    from ...api.profile.uploads import _validate_image_upload
-    valid, ext_or_error = _validate_image_upload(file)
-    if not valid:
-        return jsonify({'error': ext_or_error}), 400
-    unique_filename = f"org_{org_id}_profile.{ext_or_error}"
-
-    # Save file (create the directory on fresh clones/containers)
-    upload_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'uploads', 'organization_images', 'profile_images')
-    os.makedirs(upload_dir, exist_ok=True)
-    upload_path = os.path.join(upload_dir, unique_filename)
-    file.save(upload_path)
+    # Validate, re-encode (strips EXIF/GPS) and store under an opaque name.
+    from ...utils.uploads import store_upload
+    try:
+        relative_path = store_upload(file, "organization_images/profile_images", kind="image")
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
 
     # Update organization profile image path
-    profile_image_url = f"/uploads/organization_images/profile_images/{unique_filename}"
+    profile_image_url = f"/uploads/{relative_path}"
     org.profile_image = profile_image_url
     db.session.commit()
 
@@ -86,21 +80,15 @@ def upload_organization_banner_image(org_id):
     if file.filename == '':
         return jsonify({'error': 'No file selected'}), 400
 
-    # Validate file type, size, and magic bytes (blocks polyglot/renamed files)
-    from ...api.profile.uploads import _validate_image_upload
-    valid, ext_or_error = _validate_image_upload(file)
-    if not valid:
-        return jsonify({'error': ext_or_error}), 400
-    unique_filename = f"org_{org_id}_banner.{ext_or_error}"
-
-    # Save file (create the directory on fresh clones/containers)
-    upload_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'uploads', 'organization_images', 'banner_images')
-    os.makedirs(upload_dir, exist_ok=True)
-    upload_path = os.path.join(upload_dir, unique_filename)
-    file.save(upload_path)
+    # Validate, re-encode (strips EXIF/GPS) and store under an opaque name.
+    from ...utils.uploads import store_upload
+    try:
+        relative_path = store_upload(file, "organization_images/banner_images", kind="image")
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
 
     # Update organization banner image path
-    banner_image_url = f"/uploads/organization_images/banner_images/{unique_filename}"
+    banner_image_url = f"/uploads/{relative_path}"
     org.banner_image = banner_image_url
     db.session.commit()
 

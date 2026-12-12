@@ -5,6 +5,7 @@ from ...extensions import db
 from ...models import Interview, User, AIInterviewAgent, ConversationMessage, PracticeAIAgent
 from ...ai_service import get_ai_service
 from ...utils.ai_budget import AIBudgetError
+from ...utils.prompt_safety import UNTRUSTED_GUARD
 from ...utils.subscription import require_subscription
 from ...rag.tools.thinking import ThinkingModule
 from ...utils.kafka_service import KafkaService
@@ -370,6 +371,8 @@ RESPONSE GUIDELINES:
 - Build conversation naturally
 - One question per response
 """)
+
+    prompt_parts.append(UNTRUSTED_GUARD)
 
     return "\n".join(prompt_parts)
 
