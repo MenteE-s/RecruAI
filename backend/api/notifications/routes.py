@@ -90,7 +90,9 @@ def mark_notification_read(notification_id):
                 Notification.user_id == user_id,
                 Notification.is_deleted == False
             )
-        ).first_or_404()
+        ).first()
+        if notification is None:
+            return jsonify({"error": "Notification not found"}), 404
 
         notification.mark_as_read()
         db.session.commit()
@@ -131,7 +133,9 @@ def archive_notification(notification_id):
                 Notification.user_id == user_id,
                 Notification.is_deleted == False
             )
-        ).first_or_404()
+        ).first()
+        if notification is None:
+            return jsonify({"error": "Notification not found"}), 404
 
         notification.archive()
         db.session.commit()
@@ -160,7 +164,9 @@ def unarchive_notification(notification_id):
                 Notification.user_id == user_id,
                 Notification.is_deleted == False
             )
-        ).first_or_404()
+        ).first()
+        if notification is None:
+            return jsonify({"error": "Notification not found"}), 404
 
         notification.unarchive()
         db.session.commit()
@@ -190,7 +196,9 @@ def favorite_notification(notification_id):
                 Notification.user_id == user_id,
                 Notification.is_deleted == False
             )
-        ).first_or_404()
+        ).first()
+        if notification is None:
+            return jsonify({"error": "Notification not found"}), 404
 
         notification.favorite()
         db.session.commit()
@@ -220,7 +228,9 @@ def delete_notification(notification_id):
                 Notification.user_id == user_id,
                 Notification.is_deleted == False
             )
-        ).first_or_404()
+        ).first()
+        if notification is None:
+            return jsonify({"error": "Notification not found"}), 404
 
         notification.delete()
         db.session.commit()
