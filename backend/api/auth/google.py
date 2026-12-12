@@ -19,10 +19,9 @@ from ...models import AuthIdentity, User
 from ...utils.google_oidc import verify_google_id_token
 from ...utils.kafka_service import kafka_service
 from ...utils.org_permissions import user_payload_with_access
-from ...utils.security import log_security_event
+from ...utils.security import log_security_event, origin_allowed
 from ...utils.slug import generate_unique_slug
 from .session import (
-    _origin_allowed,
     access_token_expires_in,
     create_session_tokens,
     set_refresh_cookie,
@@ -48,7 +47,7 @@ def _auth_response(user, status=200):
 @api_bp.route("/auth/google", methods=["POST"])
 def google_login():
     """Exchange a Google ID token for a RecruAI session."""
-    if not _origin_allowed():
+    if not origin_allowed():
         return (
             jsonify(
                 {
@@ -271,7 +270,7 @@ def list_auth_identities():
 @jwt_required()
 def link_google_identity():
     """Connect a Google account to the signed-in user."""
-    if not _origin_allowed():
+    if not origin_allowed():
         return (
             jsonify(
                 {
