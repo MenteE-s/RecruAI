@@ -621,11 +621,29 @@ def create_app(config_object: object | None = None):
 	except Exception:
 		pass
 
-	# Serve uploaded files with MIME-sniffing protection
+	# Serve uploaded files with MIME-sniffing protection. Sensitive
+	# directories (recordings, resumes, exports) are never public: they are
+	# served only through signed URLs at /api/files/<token>.
 	@app.route('/uploads/<path:filename>')
 	def uploaded_file(filename):
+		from .utils.uploads import is_private
+		if is_private(filename):
+			return jsonify({"error": "not found"}), 404
 		resp = send_from_directory(os.path.join(here, 'uploads'), filename)
 		resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+		return resp
+
+	# Short-lived signed access to private uploads (recordings, resumes).
+	@app.route('/api/files/<path:token>')
+	def signed_file(token):
+		from .utils.uploads import UPLOAD_ROOT, verify_file_token
+		try:
+			relative_path = verify_file_token(token)
+		except ValueError:
+			return jsonify({"error": "This file link is invalid or has expired."}), 404
+		resp = send_from_directory(str(UPLOAD_ROOT), relative_path, conditional=True)
+		resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+		resp.headers["Cache-Control"] = "private, max-age=300"
 		return resp
 
 	# Security: set safer cookie flags for session cookies. These defaults help
