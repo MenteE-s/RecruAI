@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { FiLink } from "react-icons/fi";
-import { getAuthHeaders, getBackendUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { useToast } from "../ui/ToastContext";
 import GoogleSignInButton from "./GoogleSignInButton";
 
@@ -22,12 +22,7 @@ export default function ConnectedAccounts() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`${getBackendUrl()}/api/auth/identities`, {
-        credentials: "include",
-        headers: getAuthHeaders(),
-      });
-      if (!res.ok) throw new Error();
-      const data = await res.json();
+      const data = await api.get("/api/auth/identities");
       setState({
         loading: false,
         identities: data.identities || [],
@@ -47,21 +42,7 @@ export default function ConnectedAccounts() {
   async function disconnect() {
     setBusy(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/auth/identities/google`, {
-        method: "DELETE",
-        credentials: "include",
-        headers: getAuthHeaders(),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        showToast({
-          message: data.error || "Could not disconnect Google",
-          type: "error",
-          position: "side",
-          duration: 4000,
-        });
-        return;
-      }
+      await api.del("/api/auth/identities/google");
       showToast({
         message: "Google disconnected",
         type: "success",
@@ -69,6 +50,13 @@ export default function ConnectedAccounts() {
         duration: 2200,
       });
       await load();
+    } catch (err) {
+      showToast({
+        message: err.message || "Could not disconnect Google",
+        type: "error",
+        position: "side",
+        duration: 4000,
+      });
     } finally {
       setBusy(false);
     }

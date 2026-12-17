@@ -5,8 +5,10 @@ from .. import api_bp
 from ...models import ShareableProfile, ProfileAnalytics, User, ProfileSection
 from ...extensions import db
 from ...utils.pagination import Pagination, get_pagination_params, paginated_response
+from ...utils.security import anonymize_ip
 from datetime import datetime, timedelta, timezone
 import re
+from urllib.parse import urlparse
 
 
 @api_bp.route('/profiles', methods=['GET'])
@@ -182,16 +184,21 @@ def get_public_profile(slug):
     if not profile or not profile.is_public or not profile.can_access():
         return jsonify({'success': False, 'message': 'Profile not found or expired'}), 404
 
-    # Track analytics
-    ip_address = request.remote_addr
-    user_agent = request.headers.get('User-Agent')
+    # Track analytics without keeping visitor-identifying data: the IP is
+    # truncated to its network, the user agent is dropped, and the referrer is
+    # reduced to its origin (query strings can carry search terms).
     referrer = request.headers.get('Referer')
+    referrer_origin = None
+    if referrer:
+        parsed_referrer = urlparse(referrer)
+        if parsed_referrer.scheme in ('http', 'https') and parsed_referrer.netloc:
+            referrer_origin = f"{parsed_referrer.scheme}://{parsed_referrer.netloc}"[:500]
 
     analytics = ProfileAnalytics(
         profile_id=profile.id,
-        ip_address=ip_address,
-        user_agent=user_agent,
-        referrer=referrer
+        ip_address=anonymize_ip(request.remote_addr),
+        user_agent=None,
+        referrer=referrer_origin
     )
 
     db.session.add(analytics)

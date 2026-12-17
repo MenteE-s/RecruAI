@@ -25,6 +25,16 @@ from ...utils.cache import cached, invalidate_job_cache
 from ...utils.security import sanitize_input
 from ...models.post import application_counts
 
+# Query-string filter/sort allowlist for the public job list. Filters must stay
+# useful for job discovery without exposing every column as a query oracle.
+POST_FILTER_FIELDS = frozenset({
+    "organization_id", "title", "category", "location", "employment_type",
+    "salary_min", "salary_max",
+})
+POST_SORT_FIELDS = frozenset({
+    "created_at", "updated_at", "title", "salary_min", "salary_max", "view_count",
+})
+
 
 def _parse_salary(value):
     if value is None or value == "":
@@ -311,11 +321,13 @@ def list_posts():
     # Get pagination parameters
     page, per_page = get_pagination_params()
 
-    # Get filters from request
-    filters = get_request_filters(Post)
+    # Get filters from request (allowlisted)
+    filters = get_request_filters(Post, allowed_fields=POST_FILTER_FIELDS)
 
     # Get sorting parameters
-    sort_by, sort_order = get_sorting_params(default_sort='created_at')
+    sort_by, sort_order = get_sorting_params(
+        default_sort='created_at', allowed_sort_fields=POST_SORT_FIELDS
+    )
 
     # Build base query - only show active posts by default.
     # Eager-load the org: to_dict() touches it per post.
@@ -327,17 +339,11 @@ def list_posts():
     # (The generic column filters below can't express `search`, so handle it here.)
     search_text = (request.args.get('search') or '').strip()
     if search_text:
-        doc = (
-            func.setweight(func.to_tsvector('english', func.coalesce(Post.title, '')), 'A')
-            .op('||')(func.setweight(func.to_tsvector('english', func.coalesce(Post.requirements, '')), 'B'))
-            .op('||')(func.setweight(func.to_tsvector('english', func.coalesce(Post.description, '')), 'C'))
-            .op('||')(func.setweight(func.to_tsvector(
-                'english',
-                func.coalesce(Post.category, '') + ' ' + func.coalesce(Post.location, ''),
-            ), 'D'))
-        )
+        # Stored generated column + GIN index (see Post.SEARCH_VECTOR_EXPRESSION).
         tsq = func.plainto_tsquery('english', search_text[:500])
-        query = query.filter(func.ts_rank(doc, tsq) > 1e-6).order_by(func.ts_rank(doc, tsq).desc())
+        query = query.filter(
+            func.ts_rank(Post.search_vector, tsq) > 1e-6
+        ).order_by(func.ts_rank(Post.search_vector, tsq).desc())
 
     # Apply filters and sorting
     query = apply_filters_and_sorting(query, Post, filters, sort_by, sort_order)

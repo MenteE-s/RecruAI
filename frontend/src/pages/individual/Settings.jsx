@@ -7,6 +7,8 @@ import PaymentMethods from "../../components/ui/PaymentMethods";
 import { BILLING_BETA_MESSAGE, BILLING_ENABLED } from "../../utils/billing";
 import OtpVerify from "../../components/auth/OtpVerify";
 import ConnectedAccounts from "../../components/auth/ConnectedAccounts";
+import MfaSettings from "../../components/auth/MfaSettings";
+import ActiveSessions from "../../components/auth/ActiveSessions";
 import { useToast } from "../../components/ui/ToastContext";
 import {
   FiUser,
@@ -902,6 +904,8 @@ export default function Settings() {
 
             {active === "security" && (
               <div className="divide-y divide-gray-100">
+                <MfaSettings />
+                <ActiveSessions />
                 <ConnectedAccounts />
 
                 <div className="py-3">

@@ -124,14 +124,13 @@ def list_users():
     ALLOWED_FILTERS = {"name", "headline", "location", "role", "employment_status"}
     ALLOWED_SORTS = {"name", "created_at", "headline"}
 
-    raw_filters = get_request_filters(User)
-    filters = {k: v for k, v in raw_filters.items() if k in ALLOWED_FILTERS}
+    filters = get_request_filters(User, allowed_fields=ALLOWED_FILTERS)
     # Force candidate-only view
     filters["role"] = "individual"
 
-    sort_by, sort_order = get_sorting_params(default_sort='created_at')
-    if sort_by not in ALLOWED_SORTS:
-        sort_by = "created_at"
+    sort_by, sort_order = get_sorting_params(
+        default_sort='created_at', allowed_sort_fields=ALLOWED_SORTS
+    )
 
     # Build base query
     query = User.query

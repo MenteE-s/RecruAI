@@ -2,7 +2,8 @@ import React, { useState, useEffect, useMemo } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import MenteeLoader from "../../components/ui/MenteeLoader";
-import { getBackendUrl, getAuthHeaders, getCurrentUserId, postPath } from "../../utils/auth";
+import { getCurrentUserId, postPath } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { formatDate } from "../../utils/timezone";
 import socketService from "../../utils/socket";
 import {
@@ -70,17 +71,15 @@ export default function Jobs() {
       try {
         const userId = await getCurrentUserId();
         if (!userId) return;
-        const headers = getAuthHeaders();
-        const [savedRes, appliedRes, appsRes] = await Promise.all([
-          fetch(`${getBackendUrl()}/api/saved-jobs/user/${userId}`, { headers, credentials: "include" }).catch(() => null),
-          fetch(`${getBackendUrl()}/api/applied-jobs/user/${userId}`, { headers, credentials: "include" }).catch(() => null),
-          fetch(`${getBackendUrl()}/api/applications/user/${userId}`, { headers, credentials: "include" }).catch(() => null),
+        const [saved, applied, apps] = await Promise.all([
+          api.get(`/api/saved-jobs/user/${userId}`).catch(() => null),
+          api.get(`/api/applied-jobs/user/${userId}`).catch(() => null),
+          api.get(`/api/applications/user/${userId}`).catch(() => null),
         ]);
-        if (savedRes && savedRes.ok) setSavedJobs(await savedRes.json());
-        if (appliedRes && appliedRes.ok) setAppliedJobs(await appliedRes.json());
-        if (appsRes && appsRes.ok) {
-          const data = await appsRes.json();
-          const applications = data.data || data;
+        if (saved) setSavedJobs(saved);
+        if (applied) setAppliedJobs(applied);
+        if (apps) {
+          const applications = apps.data || apps;
           if (Array.isArray(applications)) setAppliedPostIds(new Set(applications.map((app) => app.post_id)));
         }
       } catch (e) {
@@ -102,12 +101,8 @@ export default function Jobs() {
 
   const handleUnsaveJob = async (savedId) => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/saved-jobs/${savedId}`, {
-        method: "DELETE",
-        headers: getAuthHeaders(),
-        credentials: "include",
-      });
-      if (response.ok) setSavedJobs((prev) => prev.filter((job) => job.id !== savedId));
+      await api.del(`/api/saved-jobs/${savedId}`);
+      setSavedJobs((prev) => prev.filter((job) => job.id !== savedId));
     } catch (error) {
       console.error("Error unsaving job:", error);
     }
@@ -115,13 +110,12 @@ export default function Jobs() {
 
   const handleApplyJob = async (postId) => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/applications`, {
-        method: "POST",
-        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ post_id: postId, cover_letter: "", resume_url: "" }),
+      await api.post("/api/applications", {
+        post_id: postId,
+        cover_letter: "",
+        resume_url: "",
       });
-      if (response.ok) setAppliedPostIds((prev) => new Set([...prev, postId]));
+      setAppliedPostIds((prev) => new Set([...prev, postId]));
     } catch (error) {
       console.error("Error applying to job:", error);
     }
@@ -131,19 +125,10 @@ export default function Jobs() {
     if (!window.confirm("Are you sure you want to cancel this job application?")) return;
     setCancelling(applicationId);
     try {
-      const response = await fetch(`${getBackendUrl()}/api/applied-jobs/${applicationId}`, {
-        method: "DELETE",
-        credentials: "include",
-        headers: getAuthHeaders(),
-      });
-      if (response.ok) {
-        setAppliedJobs((prev) => prev.map((app) => (app.id === applicationId ? { ...app, status: "withdrawn", pipeline_stage: "withdrawn" } : app)));
-      } else {
-        const error = await response.json();
-        alert(error.error || "Failed to cancel application");
-      }
+      await api.del(`/api/applied-jobs/${applicationId}`);
+      setAppliedJobs((prev) => prev.map((app) => (app.id === applicationId ? { ...app, status: "withdrawn", pipeline_stage: "withdrawn" } : app)));
     } catch (error) {
-      alert("Failed to cancel application");
+      alert(error.message || "Failed to cancel application");
     } finally {
       setCancelling(null);
     }

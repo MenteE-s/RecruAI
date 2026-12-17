@@ -21,6 +21,16 @@ from ...utils.org_permissions import (
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from ...api.notifications.routes import create_interview_notification
 
+# Query-string filter/sort allowlist for the interviews list endpoint. The
+# global pagination blocklist is a floor; this is this endpoint's own decision
+# about what a caller may use as a query oracle.
+INTERVIEW_FILTER_FIELDS = frozenset({
+    "title", "status", "interview_type", "post_id", "round_status",
+    "final_decision", "scheduled_at",
+})
+INTERVIEW_SORT_FIELDS = frozenset({"scheduled_at", "created_at", "status", "title"})
+
+
 def _me():
     try:
         return db.session.get(User, int(get_jwt_identity()))
@@ -97,13 +107,15 @@ def get_interviews():
     # Get pagination parameters
     page, per_page = get_pagination_params()
 
-    # Get filters from request
-    filters = get_request_filters(Interview)
+    # Get filters from request (allowlisted; scope fields are never filters)
+    filters = get_request_filters(Interview, allowed_fields=INTERVIEW_FILTER_FIELDS)
     filters.pop('user_id', None)
     filters.pop('organization_id', None)
 
     # Get sorting parameters
-    sort_by, sort_order = get_sorting_params(default_sort='scheduled_at')
+    sort_by, sort_order = get_sorting_params(
+        default_sort='scheduled_at', allowed_sort_fields=INTERVIEW_SORT_FIELDS
+    )
 
     # Build base query scoped to caller.
     # Eager-load everything to_dict() touches (candidate, org, post, agents,

@@ -118,14 +118,13 @@ class ProfileAnalytics(db.Model):
         return f"<ProfileAnalytics {self.id} for profile {self.profile_id}>"
 
     def to_dict(self):
+        # Owner-facing only: no raw IP, user agent or session id ever leaves
+        # the server. The truncated network is not useful enough to expose.
         return {
             "id": self.id,
             "profile_id": self.profile_id,
-            "ip_address": self.ip_address,
-            "user_agent": self.user_agent,
             "referrer": self.referrer,
             "country": self.country,
             "city": self.city,
-            "session_id": self.session_id,
             "viewed_at": utc_iso(self.viewed_at),
         }

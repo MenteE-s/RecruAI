@@ -1,11 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import {
-
-  getBackendUrl,
-  getAuthHeaders,
-  getUploadUrl,
-} from "../../utils/auth";
+import { getUploadUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiPlus,
   FiEdit2,
@@ -87,12 +83,7 @@ const ProfileModal = ({ isOpen, onClose, profile, onSave }) => {
     if (!slug.trim()) { setSlugAvailable(null); return; }
     setCheckingSlug(true);
     try {
-      const response = await fetch(`${getBackendUrl()}/api/profiles/check-slug`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slug }),
-      });
-      const data = await response.json();
+      const data = await api.post("/api/profiles/check-slug", { slug });
       setSlugAvailable(data.data.available);
     } catch { setSlugAvailable(null); }
     finally { setCheckingSlug(false); }
@@ -108,15 +99,11 @@ const ProfileModal = ({ isOpen, onClose, profile, onSave }) => {
     e.preventDefault();
     setSaving(true);
     try {
-      const method = profile ? "PUT" : "POST";
-      const url = profile ? `${getBackendUrl()}/api/profiles/${profile.slug}` : `${getBackendUrl()}/api/profiles`;
-      const response = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
-        credentials: "include",
-        body: JSON.stringify({ ...formData, expires_at: formData.expires_at || null }),
+      const path = profile ? `/api/profiles/${profile.slug}` : "/api/profiles";
+      const data = await api.request(path, {
+        method: profile ? "PUT" : "POST",
+        body: { ...formData, expires_at: formData.expires_at || null },
       });
-      const data = await response.json();
       if (data.success) {
         toast.success(`Profile ${profile ? "updated" : "created"} successfully!`);
         onSave();
@@ -199,8 +186,7 @@ const AnalyticsModal = ({ isOpen, onClose, profile }) => {
   const loadAnalytics = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await fetch(`${getBackendUrl()}/api/profiles/${profile.slug}/analytics`, { headers: getAuthHeaders() });
-      const data = await response.json();
+      const data = await api.get(`/api/profiles/${profile.slug}/analytics`);
       if (data.success) {
         setAnalytics(data.data.analytics);
         setSummary(data.data.summary);
@@ -274,22 +260,19 @@ const ShareableProfiles = () => {
 
   const loadProfiles = async () => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/profiles`);
-      const data = await response.json();
-      if (response.ok) setProfiles(data.data || data);
-      else toast.error(data.message || "Failed to load profiles");
-    } catch { toast.error("Failed to load profiles"); }
+      const data = await api.get("/api/profiles");
+      setProfiles(data.data || data);
+    } catch (err) { toast.error(err.message || "Failed to load profiles"); }
     finally { setLoading(false); }
   };
 
   const handleDeleteProfile = async (profile) => {
     if (!window.confirm(`Are you sure you want to delete the profile "${profile.slug}"?`)) return;
     try {
-      const response = await fetch(`${getBackendUrl()}/api/profiles/${profile.slug}`, { method: "DELETE", headers: getAuthHeaders() });
-      const data = await response.json();
+      const data = await api.del(`/api/profiles/${profile.slug}`);
       if (data.success) { toast.success("Profile deleted"); loadProfiles(); }
       else toast.error(data.message || "Failed to delete");
-    } catch { toast.error("Failed to delete"); }
+    } catch (err) { toast.error(err.message || "Failed to delete"); }
   };
 
   const copyProfileLink = (slug) => {
@@ -300,15 +283,12 @@ const ShareableProfiles = () => {
 
   const toggleProfileStatus = async (profile) => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/profiles/${profile.slug}`, {
-        method: "PUT",
-        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({ is_active: !profile.is_active }),
+      const data = await api.put(`/api/profiles/${profile.slug}`, {
+        is_active: !profile.is_active,
       });
-      const data = await response.json();
       if (data.success) { toast.success(`Profile ${profile.is_active ? "deactivated" : "activated"}`); loadProfiles(); }
       else toast.error(data.message || "Failed to update");
-    } catch { toast.error("Failed to update"); }
+    } catch (err) { toast.error(err.message || "Failed to update"); }
   };
 
   if (loading) {

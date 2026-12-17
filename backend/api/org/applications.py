@@ -12,6 +12,7 @@ from ...utils.org_permissions import (
     invalidate_membership_caches,
 )
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from ...utils.pagination import Pagination, get_pagination_params, paginated_response, apply_filters_and_sorting, get_request_filters, get_sorting_params
 from ...utils.kafka_service import kafka_service as kafka
@@ -25,6 +26,16 @@ from ...utils.cache import (
     CACHE_TTL,
 )
 from datetime import datetime
+
+# Query-string filter/sort allowlist for application lists. Scope ids
+# (user_id/post_id/organization_id) are applied by the route itself, never
+# trusted from the query string alone.
+APPLICATION_FILTER_FIELDS = frozenset({
+    "status", "pipeline_stage", "post_id", "user_id", "applied_at", "onboarded",
+})
+APPLICATION_SORT_FIELDS = frozenset({
+    "applied_at", "updated_at", "status", "pipeline_stage",
+})
 
 
 def _current_user():
@@ -109,11 +120,13 @@ def get_applications():
     # Get pagination parameters
     page, per_page = get_pagination_params()
 
-    # Get filters from request
-    filters = get_request_filters(Application)
+    # Get filters from request (allowlisted)
+    filters = get_request_filters(Application, allowed_fields=APPLICATION_FILTER_FIELDS)
 
     # Get sorting parameters
-    sort_by, sort_order = get_sorting_params(default_sort='applied_at')
+    sort_by, sort_order = get_sorting_params(
+        default_sort='applied_at', allowed_sort_fields=APPLICATION_SORT_FIELDS
+    )
 
     org_ids = _managed_org_ids(user)
     requested = request.args.get('organization_id', type=int)
@@ -187,7 +200,12 @@ def create_application():
         pipeline_stage="applied"
     )
     db.session.add(application)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        # Lost the race against another submit (double click, two tabs).
+        db.session.rollback()
+        return jsonify({"error": "already applied to this job"}), 400
 
     # Application counts on job cards must refresh + per-user dashboard cache
     invalidate_job_cache(application.post_id)
@@ -236,11 +254,13 @@ def list_user_applications(user_id):
             pass
 
     # Get filters from request (excluding user_id since it's in URL)
-    filters = get_request_filters(Application)
+    filters = get_request_filters(Application, allowed_fields=APPLICATION_FILTER_FIELDS)
     filters['user_id'] = user_id  # Force user_id filter
 
     # Get sorting parameters
-    sort_by, sort_order = get_sorting_params(default_sort='applied_at')
+    sort_by, sort_order = get_sorting_params(
+        default_sort='applied_at', allowed_sort_fields=APPLICATION_SORT_FIELDS
+    )
 
     # Build base query (eager-load candidate + post + org for to_dict)
     query = Application.query.options(
@@ -274,11 +294,13 @@ def list_post_applications(post_id):
     page, per_page = get_pagination_params()
 
     # Get filters from request (excluding post_id since it's in URL)
-    filters = get_request_filters(Application)
+    filters = get_request_filters(Application, allowed_fields=APPLICATION_FILTER_FIELDS)
     filters['post_id'] = post_id  # Force post_id filter
 
     # Get sorting parameters
-    sort_by, sort_order = get_sorting_params(default_sort='applied_at')
+    sort_by, sort_order = get_sorting_params(
+        default_sort='applied_at', allowed_sort_fields=APPLICATION_SORT_FIELDS
+    )
 
     # Build base query (eager-load candidate + post + org for to_dict)
     query = Application.query.options(

@@ -2,7 +2,8 @@ import React, { useState, useEffect } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import IndividualNavbar from "../../components/layout/IndividualNavbar";
-import { getBackendUrl, getUploadUrl, getCurrentUserId, orgPath, postPath, getAuthHeaders } from "../../utils/auth";
+import { getUploadUrl, getCurrentUserId, orgPath, postPath } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { useToast } from "../../components/ui/ToastContext";
 import MenteeLoader from "../../components/ui/MenteeLoader";
 import { formatDate } from "../../utils/timezone";
@@ -66,28 +67,27 @@ export default function JobDetails() {
     try {
       // by-slug resolves the title slug and also accepts a numeric id, so both
       // the canonical URL and any older id link work through one call.
-      const response = await fetch(`${getBackendUrl()}/api/posts/by-slug/${encodeURIComponent(slug)}`);
-      if (response.ok) {
-        const data = await response.json();
-        setJob(data);
-        // Record this detail view (fire-and-forget). Use the resolved id, not
-        // the URL segment, which may be a slug.
-        if (data.id) {
-          fetch(`${getBackendUrl()}/api/posts/${data.id}/view`, { method: "POST" }).catch(() => {});
-        }
-      } else {
+      const data = await api.get(`/api/posts/by-slug/${encodeURIComponent(slug)}`);
+      setJob(data);
+      // Record this detail view (fire-and-forget). Use the resolved id, not
+      // the URL segment, which may be a slug.
+      if (data.id) {
+        api.post(`/api/posts/${data.id}/view`).catch(() => {});
+      }
+    } catch (error) {
+      if (error.status === 404) {
         showToast({
           message: "Job not found",
           type: "error",
         });
         navigate("/feed");
+      } else {
+        console.error("Error fetching job details:", error);
+        showToast({
+          message: "Failed to load job details",
+          type: "error",
+        });
       }
-    } catch (error) {
-      console.error("Error fetching job details:", error);
-      showToast({
-        message: "Failed to load job details",
-        type: "error",
-      });
     } finally {
       setLoading(false);
     }
@@ -96,13 +96,8 @@ export default function JobDetails() {
   const checkSavedStatus = async () => {
     if (!job?.id) return; // the job is still loading (job?.id would be "undefined")
     try {
-      const response = await fetch(
-        `${getBackendUrl()}/api/saved-jobs/check?post_id=${job?.id}`
-      );
-      if (response.ok) {
-        const data = await response.json();
-        setSaved(data.saved);
-      }
+      const data = await api.get(`/api/saved-jobs/check?post_id=${job?.id}`);
+      setSaved(data.saved);
     } catch (error) {
       console.error("Error checking saved status:", error);
     }
@@ -115,16 +110,13 @@ export default function JobDetails() {
       if (!userId) return;
       // Filter server-side to this post: returns 0-1 rows instead of the
       // user's whole application history.
-      const response = await fetch(
-        `${getBackendUrl()}/api/applications/user/${userId}?post_id=${job?.id}`
+      const data = await api.get(
+        `/api/applications/user/${userId}?post_id=${job?.id}`
       );
-      if (response.ok) {
-        const data = await response.json();
-        const applications = data.data || data;
-        setApplied(
-          Array.isArray(applications) ? applications.length > 0 : false
-        );
-      }
+      const applications = data.data || data;
+      setApplied(
+        Array.isArray(applications) ? applications.length > 0 : false
+      );
     } catch (error) {
       console.error("Error checking applied status:", error);
     }
@@ -136,18 +128,12 @@ export default function JobDetails() {
       // not just category filtering). Falls back silently so a recommendation
       // failure never breaks the job page.
       const params = new URLSearchParams({ top_k: "6", explanations: "true" });
-      const response = await fetch(
-        `${getBackendUrl()}/api/recommendations/jobs?${params.toString()}`,
-        { headers: { ...getAuthHeaders() } }
-      );
-      if (response.ok) {
-        const data = await response.json();
-        const recommended = (data?.recommendations || [])
-          .map((item) => item?.job || item)
-          .filter((j) => j && j.id !== job?.id)
-          .slice(0, 5);
-        setRecommendedJobs(recommended);
-      }
+      const data = await api.get(`/api/recommendations/jobs?${params.toString()}`);
+      const recommended = (data?.recommendations || [])
+        .map((item) => item?.job || item)
+        .filter((j) => j && j.id !== job?.id)
+        .slice(0, 5);
+      setRecommendedJobs(recommended);
     } catch (error) {
       console.error("Error fetching recommended jobs:", error);
     }
@@ -155,25 +141,12 @@ export default function JobDetails() {
 
   const handleSaveJob = async () => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/saved-jobs`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ post_id: job?.id }),
+      await api.post("/api/saved-jobs", { post_id: job?.id });
+      setSaved(true);
+      showToast({
+        message: "Job saved successfully!",
+        type: "success",
       });
-
-      if (response.ok) {
-        setSaved(true);
-        showToast({
-          message: "Job saved successfully!",
-          type: "success",
-        });
-      } else {
-        showToast({
-          message: "Failed to save job",
-          type: "error",
-        });
-      }
     } catch (error) {
       console.error("Error saving job:", error);
       showToast({
@@ -185,28 +158,14 @@ export default function JobDetails() {
 
   const handleUnsaveJob = async () => {
     try {
-      const response = await fetch(
-        `${getBackendUrl()}/api/saved-jobs/check?post_id=${job?.id}`
-      );
-      if (response.ok) {
-        const data = await response.json();
-        if (data.saved_id) {
-          const deleteResponse = await fetch(
-            `${getBackendUrl()}/api/saved-jobs/${data.saved_id}`,
-            {
-              method: "DELETE",
-              credentials: "include",
-            }
-          );
-
-          if (deleteResponse.ok) {
-            setSaved(false);
-            showToast({
-              message: "Job removed from saved",
-              type: "success",
-            });
-          }
-        }
+      const data = await api.get(`/api/saved-jobs/check?post_id=${job?.id}`);
+      if (data.saved_id) {
+        await api.del(`/api/saved-jobs/${data.saved_id}`);
+        setSaved(false);
+        showToast({
+          message: "Job removed from saved",
+          type: "success",
+        });
       }
     } catch (error) {
       console.error("Error unsaving job:", error);
@@ -221,31 +180,18 @@ export default function JobDetails() {
     if (applying) return;
     setApplying(true);
     try {
-      const response = await fetch(`${getBackendUrl()}/api/applications`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          post_id: job?.id,
-          cover_letter: "",
-          resume_url: "",
-        }),
+      await api.post("/api/applications", {
+        post_id: job?.id,
+        cover_letter: "",
+        resume_url: "",
       });
-
-      if (response.ok) {
-        setApplied(true);
-        setShowApplyConfirm(false);
-        showToast({
-          message: "Application submitted successfully!",
-          type: "success",
-          position: "center",
-        });
-      } else {
-        showToast({
-          message: "Failed to submit application",
-          type: "error",
-        });
-      }
+      setApplied(true);
+      setShowApplyConfirm(false);
+      showToast({
+        message: "Application submitted successfully!",
+        type: "success",
+        position: "center",
+      });
     } catch (error) {
       console.error("Error applying to job:", error);
       showToast({

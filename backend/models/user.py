@@ -117,6 +117,20 @@ class User(db.Model):
             "subscription_status",
             "trial_start_date",
         ),
+        # Universal search runs substring ILIKE over these columns; a trigram
+        # GIN index is what keeps that off a sequential scan at a million rows.
+        db.Index("ix_users_name_trgm", "name", postgresql_using="gin",
+                 postgresql_ops={"name": "gin_trgm_ops"}),
+        db.Index("ix_users_headline_trgm", "headline", postgresql_using="gin",
+                 postgresql_ops={"headline": "gin_trgm_ops"}),
+        db.Index("ix_users_current_position_trgm", "current_position",
+                 postgresql_using="gin",
+                 postgresql_ops={"current_position": "gin_trgm_ops"}),
+        db.Index("ix_users_current_company_trgm", "current_company",
+                 postgresql_using="gin",
+                 postgresql_ops={"current_company": "gin_trgm_ops"}),
+        db.Index("ix_users_location_trgm", "location", postgresql_using="gin",
+                 postgresql_ops={"location": "gin_trgm_ops"}),
     )
 
     interviews = db.relationship("Interview", back_populates="user", cascade="all, delete-orphan")

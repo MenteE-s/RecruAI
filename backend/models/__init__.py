@@ -62,11 +62,13 @@ from .account_deletion import AccountDeletion
 from .outbox_event import OutboxEvent
 from .ai_provider_config import AIProviderConfig
 from .plan import Plan
+from .user_mfa import UserMFA
 
 __all__ = [
     "User",
     "EmailOtp",
     "RefreshToken",
+    "UserMFA",
     "Organization",
     "OrganizationInvitation",
     "TeamMember",

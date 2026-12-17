@@ -4,7 +4,8 @@ import DashboardLayout from "../components/layout/DashboardLayout";
 import IndividualNavbar from "../components/layout/IndividualNavbar";
 import OrganizationNavbar from "../components/layout/OrganizationNavbar";
 import Card from "../components/ui/Card";
-import { getBackendUrl, getAuthHeaders } from "../utils/auth";
+import { getBackendUrl } from "../utils/auth";
+import { api } from "../utils/apiClient";
 import DualTime from "../components/ui/DualTime";
 
 const InterviewAnalysis = () => {
@@ -36,39 +37,19 @@ const InterviewAnalysis = () => {
       setLoading(true);
 
       // Fetch interview details
-      const interviewResponse = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}`,
-        {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        }
-      );
-
-      if (!interviewResponse.ok) {
-        throw new Error("Failed to fetch interview");
-      }
-
-      const interviewData = await interviewResponse.json();
+      const interviewData = await api.get(`/api/interviews/${interviewId}`);
       setInterview(interviewData);
 
       // Fetch analysis if interview is completed
       if (interviewData.status === "completed") {
         try {
-          const analysisResponse = await fetch(
-            `${getBackendUrl()}/api/interviews/${interviewId}/analysis`,
-            {
-              headers: getAuthHeaders(),
-              credentials: "include",
-            }
+          const analysisData = await api.get(
+            `/api/interviews/${interviewId}/analysis`
           );
-
-          if (analysisResponse.ok) {
-            const analysisData = await analysisResponse.json();
-            if (analysisData && !analysisData.error) {
-              setAnalysis(analysisData);
-            } else {
-              setAnalysis(null);
-            }
+          if (analysisData && !analysisData.error) {
+            setAnalysis(analysisData);
+          } else {
+            setAnalysis(null);
           }
         } catch (analysisError) {
           console.log("Analysis not available yet");
@@ -76,16 +57,10 @@ const InterviewAnalysis = () => {
       }
 
       // Fetch messages
-      const conversationResponse = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}/conversation`,
-        {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        }
-      );
-
-      if (conversationResponse.ok) {
-        const conversationData = await conversationResponse.json();
+      try {
+        const conversationData = await api.get(
+          `/api/interviews/${interviewId}/conversation`
+        );
         const transcript = (conversationData?.conversation || []).map((m) => ({
           id: m.id,
           content: m.content,
@@ -96,6 +71,8 @@ const InterviewAnalysis = () => {
           },
         }));
         setMessages(transcript);
+      } catch {
+        // No transcript yet; the analysis view still works.
       }
     } catch (error) {
       console.error("Error fetching interview data:", error);
@@ -110,21 +87,10 @@ const InterviewAnalysis = () => {
 
     setGeneratingAnalysis(true);
     try {
-      const response = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}/analyze?force=true`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...getAuthHeaders() },
-          credentials: "include",
-        }
+      const result = await api.post(
+        `/api/interviews/${interviewId}/analyze?force=true`
       );
-
-      if (response.ok) {
-        const result = await response.json();
-        setAnalysis(result.analysis);
-      } else {
-        throw new Error("Failed to generate analysis");
-      }
+      setAnalysis(result.analysis);
     } catch (error) {
       console.error("Error generating analysis:", error);
       setError("Failed to generate analysis");

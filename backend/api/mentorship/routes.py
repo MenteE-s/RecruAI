@@ -13,6 +13,7 @@ from datetime import datetime
 
 from flask import request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
+from sqlalchemy.orm import selectinload
 
 from .. import api_bp
 from ...extensions import db
@@ -242,7 +243,11 @@ def list_mentorship_plans():
 
     include_steps = (request.args.get('include_steps') or '').lower() in ('1', 'true', 'yes')
     status = (request.args.get('status') or '').strip()
-    q = MentorshipPlan.query.filter_by(user_id=user.id)
+    # to_dict() reads self.steps even when steps are not returned (counts and
+    # hours), so eager-load them: one query instead of one per plan.
+    q = MentorshipPlan.query.filter_by(user_id=user.id).options(
+        selectinload(MentorshipPlan.steps)
+    )
     if status:
         q = q.filter_by(status=status)
     plans = q.order_by(MentorshipPlan.id.desc()).limit(50).all()
@@ -488,6 +493,7 @@ def get_learner_progress():
 
     plans = (MentorshipPlan.query
              .filter_by(user_id=user.id)
+             .options(selectinload(MentorshipPlan.steps))
              .order_by(MentorshipPlan.id.desc())
              .limit(20).all())
     plan_dicts = [p.to_dict() for p in plans]
@@ -524,6 +530,7 @@ def get_mentorship_suggestions():
 
     plans = (MentorshipPlan.query
              .filter_by(user_id=user.id)
+             .options(selectinload(MentorshipPlan.steps))
              .order_by(MentorshipPlan.id.desc())
              .limit(20).all())
     plan_dicts = [p.to_dict() for p in plans]

@@ -4,7 +4,8 @@
 // from the public profile view on purpose: this is a form, not a page.
 import { useEffect, useRef, useState } from "react";
 import PageManagerLayout from "../../components/page/PageManagerLayout";
-import { getCurrentUser, getBackendUrl, getAuthHeaders, getUploadUrl } from "../../utils/auth";
+import { getCurrentUser, getUploadUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { useToast } from "../../components/ui/ToastContext";
 import {
   FiImage, FiTrash2, FiUpload, FiGlobe, FiMapPin, FiAlertTriangle,
@@ -50,12 +51,7 @@ export default function PageProfile() {
   const load = async () => {
     const user = await getCurrentUser();
     if (!user?.organization_id) return;
-    const res = await fetch(`${getBackendUrl()}/api/organizations/${user.organization_id}`, {
-      credentials: "include",
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error("Could not load your page");
-    const data = await res.json();
+    const data = await api.get(`/api/organizations/${user.organization_id}`);
     setOrg(data);
     setSlugValue(data.slug || "");
     setForm({
@@ -115,30 +111,23 @@ export default function PageProfile() {
     try {
       // Basic fields then extended fields — two endpoints, each validating
       // its own set. The page name is unique, so a conflict surfaces here.
-      const basicRes = await fetch(`${getBackendUrl()}/api/organizations/${org.id}`, {
-        method: "PUT",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify({
+      try {
+        await api.put(`/api/organizations/${org.id}`, {
           name: form.name.trim(),
           description: form.description,
           website: form.website.trim(),
           contact_name: form.contact_name.trim(),
           contact_email: form.contact_email.trim(),
           location: form.location.trim(),
-        }),
-      });
-      if (!basicRes.ok) {
-        const b = await basicRes.json().catch(() => ({}));
-        setError(b.error || "Could not save your page details.");
+        });
+      } catch (err) {
+        if (err.status === 0) throw err;
+        setError(err.message || "Could not save your page details.");
         return;
       }
 
-      const extRes = await fetch(`${getBackendUrl()}/api/organizations/${org.id}/profile`, {
-        method: "PUT",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify({
+      try {
+        await api.put(`/api/organizations/${org.id}/profile`, {
           company_size: form.company_size,
           company_type: form.company_type,
           employee_count: count,
@@ -146,11 +135,10 @@ export default function PageProfile() {
           industry: form.industry,
           mission: form.mission,
           vision: form.vision,
-        }),
-      });
-      if (!extRes.ok) {
-        const b = await extRes.json().catch(() => ({}));
-        setError(b.error || "Could not save your company details.");
+        });
+      } catch (err) {
+        if (err.status === 0) throw err;
+        setError(err.message || "Could not save your company details.");
         return;
       }
 
@@ -158,17 +146,15 @@ export default function PageProfile() {
       // reserved slug can't silently undo the details that just saved.
       let addressChanged = false;
       if (slugDirty) {
-        const slugRes = await fetch(`${getBackendUrl()}/api/organizations/${org.id}/slug`, {
-          method: "PUT",
-          headers: getAuthHeaders({ "Content-Type": "application/json" }),
-          credentials: "include",
-          body: JSON.stringify({ slug: slugValue.trim().toLowerCase() }),
-        });
-        if (!slugRes.ok) {
-          const b = await slugRes.json().catch(() => ({}));
+        try {
+          await api.put(`/api/organizations/${org.id}/slug`, {
+            slug: slugValue.trim().toLowerCase(),
+          });
+        } catch (err) {
+          if (err.status === 0) throw err;
           setError(
-            b.error
-              ? `${b.error} Your other changes were saved.`
+            err.message
+              ? `${err.message} Your other changes were saved.`
               : "Could not update the page address. Your other changes were saved."
           );
           await load();
@@ -200,19 +186,16 @@ export default function PageProfile() {
     try {
       const fd = new FormData();
       fd.append(kind === "profile" ? "profile_image" : "banner_image", file);
-      const res = await fetch(
-        `${getBackendUrl()}/api/organizations/${org.id}/upload-${kind}-image`,
-        { method: "POST", headers: getAuthHeaders(), credentials: "include", body: fd }
-      );
-      if (!res.ok) {
-        const b = await res.json().catch(() => ({}));
-        setError(b.error || "Upload failed.");
+      try {
+        await api.post(`/api/organizations/${org.id}/upload-${kind}-image`, fd);
+      } catch (err) {
+        setError(
+          err.status === 0 ? "Network error during upload." : err.message || "Upload failed."
+        );
         return;
       }
       await load();
       showToast({ message: kind === "profile" ? "Logo updated" : "Cover updated", type: "success", position: "side", duration: 2200 });
-    } catch {
-      setError("Network error during upload.");
     } finally {
       setUploading(false);
     }
@@ -221,13 +204,12 @@ export default function PageProfile() {
   async function clearImage(kind) {
     setUploading(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${org.id}/profile`, {
-        method: "PUT",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify({ [kind === "profile" ? "profile_image" : "banner_image"]: null }),
+      await api.put(`/api/organizations/${org.id}/profile`, {
+        [kind === "profile" ? "profile_image" : "banner_image"]: null,
       });
-      if (res.ok) await load();
+      await load();
+    } catch {
+      // Leave the image as-is on failure.
     } finally {
       setUploading(false);
     }

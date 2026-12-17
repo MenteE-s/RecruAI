@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { FiArrowRight, FiCheckCircle, FiEye, FiEyeOff, FiLock } from "react-icons/fi";
 import AuthLayout from "../components/auth/AuthLayout";
-import { getBackendUrl } from "../utils/auth";
+import { api } from "../utils/apiClient";
 
 const inputCls =
   "block w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-neutral-900 placeholder-gray-400 outline-none transition focus:border-neutral-900 focus:bg-white focus:ring-2 focus:ring-neutral-900/10";
@@ -39,30 +39,24 @@ export default function ResetPassword() {
 
     setLoading(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/auth/password/reset`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ email, code, new_password: password }),
+      await api.post("/api/auth/password/reset", {
+        email,
+        code,
+        new_password: password,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        if (data.code === "invalid_reset_code") {
-          setInvalidCode(true);
-          setError(data.error || "Invalid or expired reset code.");
-        } else if (res.status === 429) {
-          setError("Too many attempts. Please wait a minute and try again.");
-        } else {
-          setError(data.error || "Could not reset the password.");
-        }
-        return;
-      }
       setSuccess(true);
       setPassword("");
       setConfirmPassword("");
       setCode("");
-    } catch {
-      setError("Network error. Please try again.");
+    } catch (err) {
+      if (err.code === "invalid_reset_code") {
+        setInvalidCode(true);
+        setError(err.message || "Invalid or expired reset code.");
+      } else if (err.status === 429) {
+        setError("Too many attempts. Please wait a minute and try again.");
+      } else {
+        setError(err.message || "Could not reset the password.");
+      }
     } finally {
       setLoading(false);
     }

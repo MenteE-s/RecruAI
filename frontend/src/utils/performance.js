@@ -107,34 +107,6 @@ export const useLazyLoad = (callback, options = {}) => {
   return [setElement, isIntersecting];
 };
 
-// Data sanitization utility
-export const sanitizeHtml = (html) => {
-  if (!html) return "";
-
-  // Create a temporary DOM element to parse HTML
-  const tempDiv = document.createElement("div");
-  tempDiv.innerHTML = html;
-
-  // Remove potentially dangerous elements and attributes
-  const dangerousElements = ["script", "style", "iframe", "object", "embed"];
-  const dangerousAttributes = ["onload", "onerror", "onclick", "onmouseover"];
-
-  dangerousElements.forEach((tag) => {
-    const elements = tempDiv.querySelectorAll(tag);
-    elements.forEach((el) => el.remove());
-  });
-
-  // Remove dangerous attributes
-  const allElements = tempDiv.querySelectorAll("*");
-  allElements.forEach((el) => {
-    dangerousAttributes.forEach((attr) => {
-      el.removeAttribute(attr);
-    });
-  });
-
-  return tempDiv.innerHTML;
-};
-
 // Safe text truncation
 export const truncateText = (text, maxLength = 100, suffix = "...") => {
   if (!text || text.length <= maxLength) return text;

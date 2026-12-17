@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta
 
+import pytest
+
 from backend.extensions import db
 from backend.models import OutboxEvent
 from backend.models.outbox_event import (
@@ -147,6 +149,7 @@ def test_kafka_event_dispatch(monkeypatch, app):
     assert calls and calls[0][0][0] == "user_registered"
 
 
+@pytest.mark.committed_db
 def test_notification_create_dispatch(app, make_user):
     from backend.models import Notification
 
@@ -183,6 +186,7 @@ def test_forgot_password_queues_instead_of_sending(monkeypatch, client, make_use
     assert event.status in (STATUS_PENDING, STATUS_DONE)
 
 
+@pytest.mark.committed_db
 def test_outbox_health_reports_backlog(client, make_user):
     with client.application.app_context():
         outbox_module.enqueue_email(

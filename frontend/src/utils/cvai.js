@@ -1,4 +1,4 @@
-import { getBackendUrl, getAuthHeaders } from "./auth";
+import { api } from "./apiClient";
 
 /**
  * CVAI API client.
@@ -11,13 +11,9 @@ import { getBackendUrl, getAuthHeaders } from "./auth";
  */
 
 async function request(method, path, body) {
-  const options = { method, headers: getAuthHeaders() };
-  if (body !== undefined) {
-    options.headers["Content-Type"] = "application/json";
-    options.body = JSON.stringify(body);
-  }
   try {
-    const res = await fetch(`${getBackendUrl()}${path}`, options);
+    // raw: keep the non-throwing {ok,status,data} contract these pages rely on.
+    const res = await api.request(path, { method, body, raw: true });
     let data = null;
     try {
       data = await res.json();
@@ -26,7 +22,8 @@ async function request(method, path, body) {
     }
     return { ok: res.ok, status: res.status, data };
   } catch (err) {
-    return { ok: false, status: 0, data: { error: String(err) } };
+    if (err.name === "AbortError") throw err;
+    return { ok: false, status: err.status || 0, data: { error: err.message } };
   }
 }
 

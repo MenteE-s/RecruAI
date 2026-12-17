@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import IndividualFeed from "./IndividualFeed";
-import { getBackendUrl, getAuthHeaders, getCurrentUser } from "../../utils/auth";
+import { getCurrentUser } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { useToast } from "../ui/ToastContext";
 import { formatSalaryRange as formatSalary } from "../../utils/jobMeta";
 
@@ -37,16 +38,17 @@ export default function IndividualFeedContainer() {
   const PER_PAGE = 10;
 
   const fetchJobsPage = async (page) => {
-    const jobsRes = await fetch(`${getBackendUrl()}/api/posts?status=active&per_page=${PER_PAGE}&page=${page}`, {
-      credentials: "include",
-      headers: getAuthHeaders(),
-    });
-    if (!jobsRes.ok) return { list: [], more: false };
-    const data = await jobsRes.json();
-    const list = data.data || [];
-    const pagination = data.pagination || {};
-    const more = pagination.has_next ?? list.length === PER_PAGE;
-    return { list, more };
+    try {
+      const data = await api.get(
+        `/api/posts?status=active&per_page=${PER_PAGE}&page=${page}`
+      );
+      const list = data.data || [];
+      const pagination = data.pagination || {};
+      const more = pagination.has_next ?? list.length === PER_PAGE;
+      return { list, more };
+    } catch {
+      return { list: [], more: false };
+    }
   };
 
   useEffect(() => {
@@ -59,12 +61,7 @@ export default function IndividualFeedContainer() {
           fetchJobsPage(1).catch(() => ({ list: [], more: false })),
           (async () => {
             try {
-              const ivRes = await fetch(`${getBackendUrl()}/api/interviews/upcoming`, {
-                credentials: "include",
-                headers: getAuthHeaders(),
-              });
-              if (!ivRes.ok) return [];
-              const ivData = await ivRes.json();
+              const ivData = await api.get("/api/interviews/upcoming");
               return ivData.interviews || [];
             } catch {
               return [];
@@ -88,12 +85,7 @@ export default function IndividualFeedContainer() {
           const [savedList, appliedList] = await Promise.all([
             (async () => {
               try {
-                const savedRes = await fetch(`${getBackendUrl()}/api/saved-jobs/user/${userId}`, {
-                  credentials: "include",
-                  headers: getAuthHeaders(),
-                });
-                if (!savedRes.ok) return [];
-                const data = await savedRes.json();
+                const data = await api.get(`/api/saved-jobs/user/${userId}`);
                 return Array.isArray(data) ? data : data.data || [];
               } catch {
                 return [];
@@ -101,15 +93,7 @@ export default function IndividualFeedContainer() {
             })(),
             (async () => {
               try {
-                const appliedRes = await fetch(
-                  `${getBackendUrl()}/api/applications/user/${userId}`,
-                  {
-                    credentials: "include",
-                    headers: getAuthHeaders(),
-                  }
-                );
-                if (!appliedRes.ok) return [];
-                const data = await appliedRes.json();
+                const data = await api.get(`/api/applications/user/${userId}`);
                 return Array.isArray(data) ? data : data.data || [];
               } catch {
                 return [];
@@ -134,18 +118,9 @@ export default function IndividualFeedContainer() {
 
   const handleSaveJob = async (postId) => {
     try {
-      const res = await fetch(`${getBackendUrl()}/api/saved-jobs`, {
-        method: "POST",
-        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ post_id: postId }),
-      });
-      if (res.ok) {
-        setSavedJobs((prev) => new Set([...prev, postId]));
-        showToast({ message: "Job saved successfully!", type: "success" });
-      } else {
-        showToast({ message: "Failed to save job", type: "error" });
-      }
+      await api.post("/api/saved-jobs", { post_id: postId });
+      setSavedJobs((prev) => new Set([...prev, postId]));
+      showToast({ message: "Job saved successfully!", type: "success" });
     } catch {
       showToast({ message: "Failed to save job", type: "error" });
     }
@@ -155,22 +130,17 @@ export default function IndividualFeedContainer() {
     if (applying) return;
     setApplying(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/applications`, {
-        method: "POST",
-        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ post_id: postId, cover_letter: "", resume_url: "" }),
+      await api.post("/api/applications", {
+        post_id: postId,
+        cover_letter: "",
+        resume_url: "",
       });
-      if (res.ok) {
-        setAppliedJobs((prev) => new Set([...prev, postId]));
-        setJobs((prev) => prev.map((j) => (j.id === postId ? { ...j, application_count: (j.application_count ?? 0) + 1 } : j)));
-        setSelectedJob((prev) => (prev && prev.id === postId ? { ...prev, application_count: (prev.application_count ?? 0) + 1 } : prev));
-        setShowApplyConfirm(false);
-        setSelectedJob(null);
-        showToast({ message: "Application submitted successfully!", type: "success", position: "center" });
-      } else {
-        showToast({ message: "Failed to submit application", type: "error" });
-      }
+      setAppliedJobs((prev) => new Set([...prev, postId]));
+      setJobs((prev) => prev.map((j) => (j.id === postId ? { ...j, application_count: (j.application_count ?? 0) + 1 } : j)));
+      setSelectedJob((prev) => (prev && prev.id === postId ? { ...prev, application_count: (prev.application_count ?? 0) + 1 } : prev));
+      setShowApplyConfirm(false);
+      setSelectedJob(null);
+      showToast({ message: "Application submitted successfully!", type: "success", position: "center" });
     } catch {
       showToast({ message: "Failed to submit application", type: "error" });
     } finally {

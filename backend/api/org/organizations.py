@@ -8,7 +8,7 @@ from ...utils.timezone_utils import is_valid_timezone, get_current_time_info, ut
 from ...utils.kafka_service import kafka_service as kafka
 from ...utils.outbox import enqueue_email, EMAIL_INVITATION
 from ...utils.cache import cached, invalidate_org_cache
-from ...utils.security import sanitize_input, log_security_event, validate_email, escape_like
+from ...utils.security import sanitize_input, sanitize_url, log_security_event, validate_email, escape_like
 from ...utils.org_permissions import (
     ORG_EDIT,
     ORG_VIEW,
@@ -863,7 +863,12 @@ def update_organization(org_id):
     if "description" in payload:
         org.description = sanitize_input(payload["description"] or "", max_length=2000).strip() or None
     if "website" in payload:
-        org.website = sanitize_input(payload["website"] or "", max_length=255).strip() or None
+        if payload["website"]:
+            org.website = sanitize_url(payload["website"], max_length=255)
+            if org.website is None:
+                return jsonify({"error": "website must be an http(s) URL"}), 400
+        else:
+            org.website = None
     if "contact_email" in payload:
         org.contact_email = payload["contact_email"]
     if "contact_name" in payload:

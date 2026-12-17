@@ -8,7 +8,8 @@ from flask_jwt_extended import (
 from .. import api_bp
 from ...extensions import db
 from ...models import User
-from ...utils.security import log_security_event, sanitize_input, require_allowed_origin
+from ...utils.security import log_security_event, sanitize_input, sanitize_url, require_allowed_origin
+from ...utils.mfa_stepup import require_recent_mfa
 from ...utils.org_permissions import user_payload_with_access
 from ...utils.kafka_service import kafka_service
 from ...utils.cache import (
@@ -81,6 +82,21 @@ def login():
         kafka_service.emit_event("user_login_failed", {"email": email, "reason": "unverified", "ip": request.remote_addr})
         return jsonify({"error": "invalid credentials"}), 401
 
+    # A second factor, when enrolled, comes before any session is created.
+    from ...models import UserMFA
+    from .mfa import create_mfa_challenge
+
+    if UserMFA.query.filter_by(user_id=user.id, enabled=True).first():
+        log_security_event(
+            "login_mfa_challenge", user_id=user.id,
+            ip_address=request.remote_addr,
+        )
+        return jsonify({
+            "mfa_required": True,
+            "challenge_token": create_mfa_challenge(user),
+            "expires_in": 300,
+        }), 200
+
     log_security_event("login_success", user_id=user.id, ip_address=request.remote_addr, email=email)
     kafka_service.emit_event("user_login_success", {
         "user_id": user.id,
@@ -102,6 +118,7 @@ def login():
 
 @api_bp.route("/auth/password/change", methods=["POST"])
 @jwt_required()
+@require_recent_mfa()
 def change_password():
     """Change password for the current user (requires current password).
 
@@ -263,7 +280,12 @@ def update_me():
 
     for field in allowed_fields:
         if field in data:
-            value = sanitize_input(data[field]) if data[field] else None
+            if field in ('website', 'linkedin'):
+                value = sanitize_url(data[field]) if data[field] else None
+                if data[field] and value is None:
+                    return jsonify({"error": f"{field} must be an http(s) URL"}), 400
+            else:
+                value = sanitize_input(data[field]) if data[field] else None
             setattr(user, field, value)
 
     # Global-search opt-out. Handled separately because it is a real boolean,

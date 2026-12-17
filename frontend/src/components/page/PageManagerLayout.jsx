@@ -14,7 +14,8 @@ import Header from "../layout/Header";
 import DashboardFooter from "../layout/DashboardFooter";
 import { PageManagerContext } from "./PageManagerContext";
 import MenteeLoader from "../ui/MenteeLoader";
-import { getCurrentUser, getBackendUrl, getAuthHeaders, getUploadUrl, orgPath } from "../../utils/auth";
+import { getCurrentUser, getUploadUrl, orgPath } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiHome, FiUser, FiFileText, FiCalendar, FiUsers, FiTrendingUp,
   FiBarChart2, FiCpu, FiSettings, FiEye, FiPlusCircle, FiChevronRight,
@@ -69,12 +70,8 @@ export default function PageManagerLayout({ children, title, subtitle, action })
           setLoading(false);
           return;
         }
-        const res = await fetch(`${getBackendUrl()}/api/organizations/${user.organization_id}`, {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        });
-        if (!res.ok) throw new Error("Could not load your page");
-        if (!cancelled) setOrg(await res.json());
+        const orgData = await api.get(`/api/organizations/${user.organization_id}`);
+        if (!cancelled) setOrg(orgData);
       } catch (err) {
         if (!cancelled) setError("Could not load your company page.");
       } finally {

@@ -14,13 +14,20 @@ import hashlib
 import logging
 import secrets
 
-from flask import current_app, jsonify, request
-from flask_jwt_extended import create_access_token
+from flask import current_app, jsonify, make_response, request
+from flask_jwt_extended import (
+    create_access_token,
+    get_jwt,
+    get_jwt_identity,
+    jwt_required,
+)
 
 from .. import api_bp
 from ...extensions import db
 from ...models import RefreshToken, User
-from ...utils.cache import invalidate_auth_cache
+from ...utils.cache import CACHE_TTL, block_jti, invalidate_auth_cache
+from ...utils.mfa_stepup import require_recent_mfa
+from ...utils.timezone_utils import utc_iso
 from ...utils.org_permissions import user_payload_with_access
 from ...utils.security import log_security_event, origin_allowed
 
@@ -71,7 +78,7 @@ def _client_metadata():
     return ua, (request.remote_addr or "")[:64]
 
 
-def _create_refresh_row(user, family_id=None, now=None):
+def _create_refresh_row(user, family_id=None, now=None, mfa_verified_at=None):
     now = now or datetime.utcnow()
     raw_token = _new_token_value()
     ua, ip = _client_metadata()
@@ -83,6 +90,7 @@ def _create_refresh_row(user, family_id=None, now=None):
         created_at=now,
         user_agent=ua,
         ip_address=ip,
+        mfa_verified_at=mfa_verified_at,
     )
     db.session.add(row)
     return raw_token, row
@@ -95,20 +103,31 @@ def access_token_expires_in() -> int:
         return 900
 
 
-def issue_access_token(user) -> str:
+def _epoch(value):
+    """Naive-UTC datetime -> epoch seconds (never local time)."""
+    if not value:
+        return None
+    return int((value - datetime(1970, 1, 1)).total_seconds())
+
+
+def issue_access_token(user, mfa_verified_at=None) -> str:
     claims = {
         "role": user.role,
         "organization_id": user.organization_id,
         "ver": int(user.token_version or 0),
     }
+    epoch = _epoch(mfa_verified_at)
+    if epoch:
+        # When a second factor was last proven; step-up checks its age.
+        claims["mfa_at"] = epoch
     return create_access_token(identity=str(user.id), additional_claims=claims)
 
 
-def create_session_tokens(user):
+def create_session_tokens(user, mfa_verified_at=None):
     """Create a new refresh family and access token. Commits the refresh row."""
-    raw_refresh, _ = _create_refresh_row(user)
+    raw_refresh, _ = _create_refresh_row(user, mfa_verified_at=mfa_verified_at)
     db.session.commit()
-    return issue_access_token(user), raw_refresh
+    return issue_access_token(user, mfa_verified_at=mfa_verified_at), raw_refresh
 
 
 def set_refresh_cookie(response, raw_token: str):
@@ -265,7 +284,13 @@ def refresh_session():
             "This session is no longer valid. Please sign in.", "refresh_user_invalid", 401
         )
 
-    raw_refresh, new_row = _create_refresh_row(user, family_id=row.family_id, now=now)
+    raw_refresh, new_row = _create_refresh_row(
+        user,
+        family_id=row.family_id,
+        now=now,
+        # A refresh must not launder a stale second-factor proof.
+        mfa_verified_at=row.mfa_verified_at,
+    )
     row.used_at = row.used_at or now
     db.session.add(new_row)
     try:
@@ -282,11 +307,148 @@ def refresh_session():
     except Exception:
         pass
 
-    access_token = issue_access_token(user)
+    access_token = issue_access_token(
+        user, mfa_verified_at=row.mfa_verified_at
+    )
     response = jsonify({
         "access_token": access_token,
         "expires_in": access_token_expires_in(),
         "user": user_payload_with_access(user),
     })
     set_refresh_cookie(response, raw_refresh)
+    return response
+
+
+# --- Session/device management (A6) -----------------------------------------
+
+MAX_LISTED_SESSIONS = 50
+
+
+def _current_family_id():
+    """Family id of the refresh cookie on this request, if it maps to a row."""
+    raw = request.cookies.get(_cookie_name())
+    if not raw:
+        return None
+    row = RefreshToken.query.filter_by(token_hash=hash_refresh_token(raw)).first()
+    return row.family_id if row else None
+
+
+def _block_current_access_token():
+    """Blocklist this request's access JWT so revoking the current session is
+    immediate instead of waiting for the 15-minute expiry."""
+    try:
+        jti = get_jwt().get("jti")
+        exp = current_app.config.get("JWT_ACCESS_TOKEN_EXPIRES")
+        try:
+            ttl = int(exp.total_seconds())
+        except (AttributeError, TypeError, ValueError):
+            ttl = CACHE_TTL.get("jwt_blocklist", 900)
+        block_jti(jti, max(ttl, 60))
+    except Exception:
+        logger.exception("Failed to blocklist the access token")
+
+
+@api_bp.route("/auth/sessions", methods=["GET"])
+@jwt_required()
+def list_sessions():
+    """The caller's active refresh-token families, newest activity first.
+
+    One entry per login/device, not per rotated token. Token hashes are never
+    returned; the family id is an opaque handle used only to revoke.
+    """
+    try:
+        uid = int(get_jwt_identity())
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid user identity"}), 400
+
+    now = datetime.utcnow()
+    rows = (
+        RefreshToken.query.filter(
+            RefreshToken.user_id == uid,
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.expires_at > now,
+        )
+        .order_by(RefreshToken.created_at.desc())
+        .limit(1000)
+        .all()
+    )
+
+    current_family = _current_family_id()
+    families = {}
+    for row in rows:
+        entry = families.get(row.family_id)
+        last_seen = row.used_at or row.created_at
+        if entry is None:
+            # Rows are newest-first, so the first one carries the freshest
+            # user agent / IP for the family.
+            families[row.family_id] = {
+                "id": row.family_id,
+                "user_agent": row.user_agent,
+                "ip_address": row.ip_address,
+                "created_at": row.created_at,
+                "last_used_at": last_seen,
+                "expires_at": row.expires_at,
+            }
+        else:
+            if row.created_at and row.created_at < entry["created_at"]:
+                entry["created_at"] = row.created_at
+            if last_seen and last_seen > entry["last_used_at"]:
+                entry["last_used_at"] = last_seen
+            if row.expires_at > entry["expires_at"]:
+                entry["expires_at"] = row.expires_at
+
+    sessions = sorted(
+        families.values(),
+        key=lambda item: item["last_used_at"] or datetime.min,
+        reverse=True,
+    )[:MAX_LISTED_SESSIONS]
+    payload = [
+        {
+            "id": item["id"],
+            "user_agent": item["user_agent"],
+            "ip_address": item["ip_address"],
+            "created_at": utc_iso(item["created_at"]),
+            "last_used_at": utc_iso(item["last_used_at"]),
+            "expires_at": utc_iso(item["expires_at"]),
+            "current": item["id"] == current_family,
+        }
+        for item in sessions
+    ]
+    response = jsonify({"sessions": payload})
+    response.headers["Cache-Control"] = "no-store"
+    return response, 200
+
+
+@api_bp.route("/auth/sessions/<family_id>", methods=["DELETE"])
+@jwt_required()
+@require_recent_mfa()
+def revoke_session(family_id):
+    """Revoke one of the caller's sessions. Another user's id is a 404."""
+    try:
+        uid = int(get_jwt_identity())
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid user identity"}), 400
+
+    owned = RefreshToken.query.filter_by(
+        family_id=family_id, user_id=uid
+    ).first()
+    if owned is None:
+        # Same answer whether it never existed or belongs to someone else.
+        return jsonify({"error": "Session not found"}), 404
+
+    is_current = family_id == _current_family_id()
+    _revoke_family(family_id)
+    db.session.commit()
+    log_security_event(
+        "refresh_session_revoked",
+        user_id=uid,
+        ip_address=request.remote_addr,
+        details={"family_id": family_id, "current": is_current},
+    )
+
+    response = make_response(jsonify({"message": "Session revoked"}), 200)
+    if is_current:
+        _block_current_access_token()
+        clear_refresh_cookie(response)
+    response.headers["Cache-Control"] = "no-store"
     return response

@@ -6,6 +6,7 @@ from ...models import Application
 from ...utils.kafka_service import kafka_service
 from ...utils.application_history import record_transition, snapshot
 from ...utils.cache import cache_get, cache_set, cache_delete_pattern, _build_key, CACHE_TTL
+from ...utils.timezone_utils import utc_iso
 from datetime import datetime
 
 

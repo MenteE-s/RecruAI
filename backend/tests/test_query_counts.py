@@ -71,6 +71,62 @@ def test_applications_list_is_constant_query(make_org, make_user, auth_headers, 
     assert len(_selects(statements)) <= 10, [s[:80] for s in _selects(statements)]
 
 
+def test_universal_job_search_is_constant_query(
+    make_user, make_org, auth_headers, client
+):
+    """FR-07: the joined organization must not lazy-load once per job hit."""
+    from backend.models import Post
+
+    viewer = make_user()
+    org = make_org(name="Aarzo Labs", is_public=True)
+    db.session.add_all([
+        Post(
+            organization_id=org.id,
+            title=f"Aarzo Job {i}",
+            slug=f"aarzo-job-{i}",
+            status="active",
+        )
+        for i in range(10)
+    ])
+    db.session.commit()
+    db.session.expire_all()
+
+    with count_statements() as statements:
+        response = client.get(
+            "/api/search?q=Aarzo&types=jobs&limit=10", headers=auth_headers(viewer)
+        )
+
+    assert response.status_code == 200
+    assert len(response.get_json()["jobs"]) == 10
+    assert len(_selects(statements)) <= 5, [s[:80] for s in _selects(statements)]
+
+
+def test_mentorship_views_are_constant_query(make_user, auth_headers, client):
+    """FR-07: MentorshipPlan.to_dict() reads steps; eager-load them."""
+    from backend.models import MentorshipPlan, MentorshipStep
+
+    user = make_user(email="mentor-nplusone@example.com")
+    for i in range(6):
+        plan = MentorshipPlan(user_id=user.id, goal=f"Goal {i}", status="active")
+        db.session.add(plan)
+        db.session.flush()
+        db.session.add_all([
+            MentorshipStep(plan_id=plan.id, order_index=j, title=f"Step {j}")
+            for j in range(3)
+        ])
+    db.session.commit()
+    db.session.expire_all()
+
+    for url in ("/api/mentorship/progress", "/api/mentorship/suggestions"):
+        with count_statements() as statements:
+            response = client.get(url, headers=auth_headers(user))
+        assert response.status_code == 200, url
+        assert len(_selects(statements)) <= 8, (
+            url,
+            [s[:80] for s in _selects(statements)],
+        )
+
+
 def test_public_profile_is_constant_query(make_user, client):
     from backend.models import (
         Award, Certification, Education, Experience, Project, Publication,

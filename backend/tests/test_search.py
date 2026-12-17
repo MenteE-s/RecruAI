@@ -70,6 +70,20 @@ def test_jobs_from_private_pages_stay_out_of_public_search(
     assert data["jobs"] == []
 
 
+def test_wildcards_in_search_are_literal(client, make_user, make_org, auth_headers):
+    """A literal % must not widen the match into "everything"."""
+    viewer = make_user(name="Search Viewer")
+    literal = make_org(name="100% Remote", slug="hundred-percent", is_public=True)
+    other = make_org(name="100X Remote", slug="hundred-x", is_public=True)
+
+    response = client.get("/api/search?q=100%25", headers=auth_headers(viewer))
+
+    assert response.status_code == 200
+    ids = [c["id"] for c in response.get_json()["companies"]]
+    assert ids == [literal.id]
+    assert other.id not in ids
+
+
 def test_people_results_do_not_expose_private_contact_fields(
     client, make_user, auth_headers
 ):

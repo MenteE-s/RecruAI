@@ -8,6 +8,28 @@ from backend.extensions import db
 from backend.models import Application, Post
 
 
+def test_public_post_list_ignores_filters_outside_the_allowlist(
+    client, make_org
+):
+    """`description` is a real column but not an allowlisted query filter.
+
+    Without the allowlist it would act as a free-text oracle over every job
+    description (and sorting on it would be an expensive seq-scan order).
+    """
+    org = make_org()
+    db.session.add_all([
+        Post(organization_id=org.id, title="One", status="active", description="alpha"),
+        Post(organization_id=org.id, title="Two", status="active", description="beta"),
+    ])
+    db.session.commit()
+
+    response = client.get("/api/posts?description=alpha")
+
+    assert response.status_code == 200
+    titles = {post["title"] for post in response.get_json()["data"]}
+    assert {"One", "Two"} <= titles
+
+
 def test_invalid_filter_value_is_ignored(client, auth_headers, make_user):
     user = make_user()
     resp = client.get(

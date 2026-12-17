@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import { useNavigate } from "react-router-dom";
-import { getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import DualTime from "../../components/ui/DualTime";
 import {
   FiCalendar,
@@ -36,38 +36,33 @@ export default function InterviewHistory() {
       try {
         setLoading(true);
         setError(null);
-        const meResponse = await fetch(`${getBackendUrl()}/api/auth/me`, {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        });
-        if (!meResponse.ok) {
+        let meData;
+        try {
+          meData = await api.get("/api/auth/me");
+        } catch (err) {
+          if (err.status === 0) throw err;
           setError("Please log in to view your interview history.");
           setInterviews([]);
           setAnalytics(null);
           return;
         }
-        const meData = await meResponse.json();
         const userId = meData?.user?.id;
         if (!userId) {
           setError("Failed to determine current user.");
           return;
         }
-        const historyResponse = await fetch(`${getBackendUrl()}/api/interviews/history`, {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        });
-        if (historyResponse.ok) {
-          const historyData = await historyResponse.json();
+        try {
+          const historyData = await api.get("/api/interviews/history");
           setInterviews(historyData?.interviews || []);
-        } else setError("Failed to load interview history");
+        } catch (err) {
+          if (err.status === 0) throw err;
+          setError("Failed to load interview history");
+        }
 
-        const analyticsResponse = await fetch(`${getBackendUrl()}/api/users/${userId}/analytics`, {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        });
-        if (analyticsResponse.ok) {
-          const analyticsData = await analyticsResponse.json();
-          setAnalytics(analyticsData);
+        try {
+          setAnalytics(await api.get(`/api/users/${userId}/analytics`));
+        } catch (err) {
+          if (err.status === 0) throw err;
         }
       } catch (err) {
         console.error("Error fetching data:", err);

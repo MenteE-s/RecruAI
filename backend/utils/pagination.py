@@ -236,12 +236,16 @@ def apply_filters_and_sorting(query, model_class, filters: Dict[str, Any] = None
     return query
 
 
-def get_request_filters(model_class) -> Dict[str, Any]:
+def get_request_filters(model_class, allowed_fields=None) -> Dict[str, Any]:
     """
     Extract filter parameters from request args based on model fields
 
     Args:
         model_class: The model class to check for valid filter fields
+        allowed_fields: Optional allowlist of column names. When given, only
+            these fields may be filtered on. Endpoints should pass one: the
+            global blocklist is a floor, not a substitute for a per-endpoint
+            decision about what a caller may use as a query oracle.
 
     Returns:
         Dict of valid filters
@@ -256,6 +260,10 @@ def get_request_filters(model_class) -> Dict[str, Any]:
 
         # Never allow filtering on sensitive columns
         if arg in BLOCKED_QUERY_FIELDS:
+            continue
+
+        # Per-endpoint allowlist, when supplied
+        if allowed_fields is not None and arg not in allowed_fields:
             continue
 
         # Only include valid model fields
@@ -279,15 +287,25 @@ def get_request_filters(model_class) -> Dict[str, Any]:
     return filters
 
 
-def get_sorting_params(default_sort: str = 'created_at', default_order: str = 'desc') -> Tuple[str, str]:
+def get_sorting_params(default_sort: str = 'created_at', default_order: str = 'desc', allowed_sort_fields=None) -> Tuple[str, str]:
     """
     Extract sorting parameters from request args
+
+    Args:
+        default_sort: Sort column when none (or an invalid one) is requested.
+        default_order: 'asc' or 'desc' when none (or an invalid one) is requested.
+        allowed_sort_fields: Optional allowlist of column names. When given,
+            anything else falls back to default_sort. Sorting by an arbitrary
+            model column is both a query-cost and an enumeration vector.
 
     Returns:
         Tuple of (sort_by, sort_order)
     """
     sort_by = request.args.get('sort_by', default_sort)
     sort_order = request.args.get('sort_order', default_order)
+
+    if allowed_sort_fields is not None and sort_by not in allowed_sort_fields:
+        sort_by = default_sort
 
     # Validate sort_order
     if sort_order.lower() not in ['asc', 'desc']:

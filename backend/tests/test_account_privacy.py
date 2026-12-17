@@ -12,6 +12,8 @@ The important properties are:
 
 from datetime import datetime, timedelta
 
+import pytest
+
 from backend.extensions import db
 from backend.models import (
     AccountDeletion,
@@ -207,6 +209,7 @@ def test_hard_purge_removes_owned_rows_and_keeps_the_audit(
     assert audit.purged_at is not None
 
 
+@pytest.mark.committed_db
 def test_purge_due_accounts_only_takes_accounts_past_the_grace_period(
     make_user,
 ):

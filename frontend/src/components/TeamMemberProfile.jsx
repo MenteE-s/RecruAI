@@ -15,7 +15,7 @@ import {
   FiMic,
   FiShield,
 } from "react-icons/fi";
-import { getBackendUrl } from "../utils/auth";
+import { api } from "../utils/apiClient";
 
 const TeamMemberProfile = ({ member, onClose }) => {
   const [profileData, setProfileData] = useState(null);
@@ -30,23 +30,9 @@ const TeamMemberProfile = ({ member, onClose }) => {
   const fetchProfileData = async () => {
     try {
       setLoading(true);
-      const response = await fetch(
-        `${getBackendUrl()}/api/profile/user/${member.user_id}`,
-        {
-          credentials: "include",
-        }
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        setProfileData(data);
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        setError(errorData.error || "Failed to load profile");
-      }
+      setProfileData(await api.get(`/api/profile/user/${member.user_id}`));
     } catch (err) {
-      console.error("Error fetching profile:", err);
-      setError("Network error");
+      setError(err.status === 0 ? "Network error" : err.message);
     } finally {
       setLoading(false);
     }

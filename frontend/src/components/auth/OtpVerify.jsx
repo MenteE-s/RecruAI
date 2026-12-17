@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { FiMail, FiRefreshCw, FiArrowLeft } from "react-icons/fi";
-import { getBackendUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 
 const CODE_LEN = 6;
 const RESEND_WAIT = 60;
@@ -79,20 +79,10 @@ export default function OtpVerify({
     setInfo(null);
     setVerifying(true);
     try {
-      const res = await fetch(`${getBackendUrl()}${verifyPath}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(getVerifyBody(code)),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "Verification failed.");
-        return;
-      }
+      const data = await api.post(verifyPath, getVerifyBody(code));
       onVerified(data);
-    } catch {
-      setError("Network error. Please try again.");
+    } catch (err) {
+      setError(err.message || "Verification failed.");
     } finally {
       setVerifying(false);
     }
@@ -112,24 +102,14 @@ export default function OtpVerify({
     setInfo(null);
     setResending(true);
     try {
-      const res = await fetch(`${getBackendUrl()}${requestPath}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(getRequestBody()),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "Could not resend the code.");
-        if (data.retry_after) setCooldown(data.retry_after);
-        return;
-      }
+      await api.post(requestPath, getRequestBody());
       setInfo("A fresh code is on its way.");
       setCooldown(RESEND_WAIT);
       setDigits(Array(CODE_LEN).fill(""));
       inputs.current[0]?.focus();
-    } catch {
-      setError("Network error. Please try again.");
+    } catch (err) {
+      setError(err.message || "Could not resend the code.");
+      if (err.payload?.retry_after) setCooldown(err.payload.retry_after);
     } finally {
       setResending(false);
     }

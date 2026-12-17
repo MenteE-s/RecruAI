@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiCreditCard,
   FiPlus,
@@ -139,14 +139,8 @@ export default function PaymentMethods({ organizationId = null }) {
     const load = async () => {
       setLoading(true);
       try {
-        const res = await fetch(`${getBackendUrl()}/api/payment-methods${scopeQuery}`, {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setCards((Array.isArray(data) ? data : []).map(toUiCard));
-        }
+        const data = await api.get(`/api/payment-methods${scopeQuery}`);
+        setCards((Array.isArray(data) ? data : []).map(toUiCard));
       } catch (e) {
         console.error("Failed to load payment methods:", e);
       } finally {
@@ -182,24 +176,14 @@ export default function PaymentMethods({ organizationId = null }) {
     setActionBusy(true);
     try {
       // NOTE: only safe metadata leaves the browser — never PAN/CVC.
-      const res = await fetch(`${getBackendUrl()}/api/payment-methods`, {
-        method: "POST",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify({
-          brand,
-          last4: digits.slice(-4),
-          exp_month: parseInt(expMatch[1], 10),
-          exp_year: 2000 + parseInt(expMatch[2], 10),
-          cardholder_name: form.name.trim(),
-          ...scopeBody,
-        }),
+      const result = await api.post("/api/payment-methods", {
+        brand,
+        last4: digits.slice(-4),
+        exp_month: parseInt(expMatch[1], 10),
+        exp_year: 2000 + parseInt(expMatch[2], 10),
+        cardholder_name: form.name.trim(),
+        ...scopeBody,
       });
-      const result = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMsg({ type: "error", text: result.error || "Failed to save card." });
-        return;
-      }
       setCards((prev) => {
         const next = [...prev.map((c) => ({ ...c, isDefault: result.is_default ? false : c.isDefault })), toUiCard(result)];
         return next.sort((a, b) => (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0));
@@ -210,7 +194,13 @@ export default function PaymentMethods({ organizationId = null }) {
       setMsg({ type: "success", text: `${brand} ending in ${digits.slice(-4)} added.` });
     } catch (err) {
       console.error("Failed to save card:", err);
-      setMsg({ type: "error", text: "Network error. Please try again." });
+      setMsg({
+        type: "error",
+        text:
+          err.status === 0
+            ? "Network error. Please try again."
+            : err.message || "Failed to save card.",
+      });
     } finally {
       setActionBusy(false);
     }
@@ -220,16 +210,7 @@ export default function PaymentMethods({ organizationId = null }) {
     if (!window.confirm("Remove this payment method?")) return;
     setActionBusy(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/payment-methods/${id}`, {
-        method: "DELETE",
-        headers: getAuthHeaders(),
-        credentials: "include",
-      });
-      if (!res.ok) {
-        const result = await res.json().catch(() => ({}));
-        setMsg({ type: "error", text: result.error || "Failed to remove card." });
-        return;
-      }
+      await api.del(`/api/payment-methods/${id}`);
       const removed = cards.find((c) => c.id === id);
       let next = cards.filter((c) => c.id !== id);
       if (removed?.isDefault && next.length > 0) {
@@ -239,7 +220,13 @@ export default function PaymentMethods({ organizationId = null }) {
       setMsg({ type: "success", text: "Payment method removed." });
     } catch (err) {
       console.error("Failed to remove card:", err);
-      setMsg({ type: "error", text: "Network error. Please try again." });
+      setMsg({
+        type: "error",
+        text:
+          err.status === 0
+            ? "Network error. Please try again."
+            : err.message || "Failed to remove card.",
+      });
     } finally {
       setActionBusy(false);
     }
@@ -248,20 +235,17 @@ export default function PaymentMethods({ organizationId = null }) {
   const handleSetDefault = async (id) => {
     setActionBusy(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/payment-methods/${id}/default`, {
-        method: "PUT",
-        headers: getAuthHeaders(),
-        credentials: "include",
-      });
-      if (!res.ok) {
-        const result = await res.json().catch(() => ({}));
-        setMsg({ type: "error", text: result.error || "Failed to set default." });
-        return;
-      }
+      await api.put(`/api/payment-methods/${id}/default`);
       setCards((prev) => prev.map((c) => ({ ...c, isDefault: c.id === id })));
     } catch (err) {
       console.error("Failed to set default:", err);
-      setMsg({ type: "error", text: "Network error. Please try again." });
+      setMsg({
+        type: "error",
+        text:
+          err.status === 0
+            ? "Network error. Please try again."
+            : err.message || "Failed to set default.",
+      });
     } finally {
       setActionBusy(false);
     }

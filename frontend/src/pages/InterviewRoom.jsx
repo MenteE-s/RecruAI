@@ -6,13 +6,12 @@ import { parseUTC } from "../utils/timezone";
 import DualTime from "../components/ui/DualTime";
 import socketService from "../utils/socket";
 import { getCurrentUser } from "../utils/auth";
+import { api } from "../utils/apiClient";
 import { VIDEO_ENABLED } from "../utils/video";
 // LiveKit is the heaviest vendor in the bundle: load it only when a video
 // interview actually renders, not on every dashboard visit. (Deliberately
 // not per-route splitting: that put a spinner on every first page visit.)
 const VideoRoom = React.lazy(() => import("../components/interviews/VideoRoom"));
-
-const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || "";
 
 const InterviewRoom = () => {
   const { interviewId } = useParams();
@@ -141,27 +140,18 @@ const InterviewRoom = () => {
 
   const loadConversation = async () => {
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/interviews/${interviewId}/conversation`,
-        {
-          credentials: "include",
-        }
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        // Transform backend conversation to frontend format
-        const transformedMessages = data.conversation.map((msg) => ({
-          id: msg.id,
-          content: msg.content,
-          sender: msg.sender_name,
-          timestamp: msg.created_at,
-          type: msg.sender_type, // 'user' or 'agent'
-          userId: msg.sender_user_id,
-          agentId: msg.sender_agent_id,
-        }));
-        setMessages(transformedMessages);
-      }
+      const data = await api.get(`/api/interviews/${interviewId}/conversation`);
+      // Transform backend conversation to frontend format
+      const transformedMessages = data.conversation.map((msg) => ({
+        id: msg.id,
+        content: msg.content,
+        sender: msg.sender_name,
+        timestamp: msg.created_at,
+        type: msg.sender_type, // 'user' or 'agent'
+        userId: msg.sender_user_id,
+        agentId: msg.sender_agent_id,
+      }));
+      setMessages(transformedMessages);
     } catch (error) {
       console.error("Error loading conversation:", error);
     }
@@ -192,35 +182,28 @@ const InterviewRoom = () => {
 
   const fetchInterview = async () => {
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/interviews/${interviewId}`,
-        {
-          credentials: "include",
-        }
-      );
+      const data = await api.get(`/api/interviews/${interviewId}`);
+      setInterview(data);
 
-      if (response.ok) {
-        const data = await response.json();
-        setInterview(data);
-
-        // Check if user has access to this interview
-        if (userRole === "organization" && me && data.organization_id !== me.organization_id) {
-          setError("Access denied");
-          return;
-        }
-        if (userRole !== "organization" && data.user_id !== userId) {
-          setError("Access denied");
-          return;
-        }
-
-        // Load existing conversation
-        loadConversation();
-      } else {
-        setError("Interview not found");
+      // Check if user has access to this interview
+      if (userRole === "organization" && me && data.organization_id !== me.organization_id) {
+        setError("Access denied");
+        return;
       }
+      if (userRole !== "organization" && data.user_id !== userId) {
+        setError("Access denied");
+        return;
+      }
+
+      // Load existing conversation
+      loadConversation();
     } catch (error) {
-      console.error("Error fetching interview:", error);
-      setError("Failed to load interview");
+      if (error.status === 404) {
+        setError("Interview not found");
+      } else {
+        console.error("Error fetching interview:", error);
+        setError("Failed to load interview");
+      }
     } finally {
       setLoading(false);
     }
@@ -238,52 +221,38 @@ const InterviewRoom = () => {
 
     try {
       // Use the new unified chat endpoint
-      const response = await fetch(
-        `${API_BASE_URL}/api/interviews/${interviewId}/chat`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            message: message,
-            enable_thinking: true, // Always enable for better AI
-          }),
-        }
-      );
+      const data = await api.post(`/api/interviews/${interviewId}/chat`, {
+        message: message,
+        enable_thinking: true, // Always enable for better AI
+      });
 
-      if (response.ok) {
-        const data = await response.json();
-
-        // Handle thinking step if present
-        if (data.thinking_step) {
-          setCurrentThinking(data.thinking_step);
-          setShowThinking(true);
-        }
-
-        // Add user message to local state
-        const userMessage = {
-          id: Date.now(),
-          content: message,
-          sender: "You", // Current user
-          timestamp: new Date().toISOString(),
-          type: "user",
-        };
-
-        // Add AI response to local state
-        const aiMessage = {
-          id: Date.now() + 1,
-          content: data.response,
-          sender: data.agent_name,
-          timestamp: new Date().toISOString(),
-          type: "agent",
-          agentId: data.agent_id,
-          thinking: data.thinking_step,
-        };
-
-        setMessages((prev) => [...prev, userMessage, aiMessage]);
-      } else {
-        throw new Error("Failed to send message");
+      // Handle thinking step if present
+      if (data.thinking_step) {
+        setCurrentThinking(data.thinking_step);
+        setShowThinking(true);
       }
+
+      // Add user message to local state
+      const userMessage = {
+        id: Date.now(),
+        content: message,
+        sender: "You", // Current user
+        timestamp: new Date().toISOString(),
+        type: "user",
+      };
+
+      // Add AI response to local state
+      const aiMessage = {
+        id: Date.now() + 1,
+        content: data.response,
+        sender: data.agent_name,
+        timestamp: new Date().toISOString(),
+        type: "agent",
+        agentId: data.agent_id,
+        thinking: data.thinking_step,
+      };
+
+      setMessages((prev) => [...prev, userMessage, aiMessage]);
     } catch (error) {
       console.error("Error sending message:", error);
       // Add error message to local state
@@ -306,25 +275,12 @@ const InterviewRoom = () => {
 
     try {
       // Save interviewer response to database
-      const response = await fetch(
-        `${API_BASE_URL}/api/interviews/${interviewId}/messages`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            user_id: userId, // Interviewer user ID
-            content: message,
-            message_type: "interviewer_response",
-          }),
-        }
-      );
-
-      if (response.ok) {
-        await loadConversation();
-      } else {
-        throw new Error("Failed to send response");
-      }
+      await api.post(`/api/interviews/${interviewId}/messages`, {
+        user_id: userId, // Interviewer user ID
+        content: message,
+        message_type: "interviewer_response",
+      });
+      await loadConversation();
     } catch (error) {
       console.error("Error sending interviewer response:", error);
       const errorMessage = {
