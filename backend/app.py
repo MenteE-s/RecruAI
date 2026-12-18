@@ -452,6 +452,7 @@ def create_app(config_object: object | None = None):
 		_limit("api.list_users", "60 per minute")
 		_limit("api.report_client_error", "20 per minute")
 		_limit("api.get_me", "100 per minute")
+		_limit("api.get_my_profile", "60 per minute")
 		# Privacy endpoints re-authenticate and touch many rows; keep them rare.
 		_limit("api.export_my_data", "5 per hour")
 		_limit("api.delete_my_account", "5 per hour")

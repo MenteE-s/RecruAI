@@ -96,55 +96,31 @@ export default function Profile() {
 
     const loadProfileData = async () => {
       try {
-        const [
-          aboutData, expData, eduData, skillsData, projectsData,
-          pubData, awardsData, certData, langData, volData,
-          refData, hobbyData, pmData, patentData, courseData,
-          socialData, keyAchData, confData, speakData, licData,
-        ] = await Promise.all([
-          api.get("/api/profile/sections").catch(() => ({ sections: [] })),
-          api.get("/api/profile/experiences").catch(() => ({ experiences: [] })),
-          api.get("/api/profile/educations").catch(() => ({ educations: [] })),
-          api.get("/api/profile/skills").catch(() => ({ skills: [] })),
-          api.get("/api/profile/projects").catch(() => ({ projects: [] })),
-          api.get("/api/profile/publications").catch(() => ({ publications: [] })),
-          api.get("/api/profile/awards").catch(() => ({ awards: [] })),
-          api.get("/api/profile/certifications").catch(() => ({ certifications: [] })),
-          api.get("/api/profile/languages").catch(() => ({ languages: [] })),
-          api.get("/api/profile/volunteer-experiences").catch(() => ({ volunteer_experiences: [] })),
-          api.get("/api/profile/references").catch(() => ({ references: [] })),
-          api.get("/api/profile/hobby-interests").catch(() => ({ hobby_interests: [] })),
-          api.get("/api/profile/professional-memberships").catch(() => ({ professional_memberships: [] })),
-          api.get("/api/profile/patents").catch(() => ({ patents: [] })),
-          api.get("/api/profile/course-trainings").catch(() => ({ course_trainings: [] })),
-          api.get("/api/profile/social-media-links").catch(() => ({ social_media_links: [] })),
-          api.get("/api/profile/key-achievements").catch(() => ({ key_achievements: [] })),
-          api.get("/api/profile/conferences").catch(() => ({ conferences: [] })),
-          api.get("/api/profile/speaking-engagements").catch(() => ({ speaking_engagements: [] })),
-          api.get("/api/profile/licenses").catch(() => ({ licenses: [] })),
-        ]);
+        // One aggregate call instead of twenty section requests; the server
+        // scopes it to the caller and the response carries an ETag.
+        const data = await api.get("/api/profile/me");
 
         setProfileData({
-          about: aboutData.sections?.find((s) => s.section_type === "about")?.section_data || { summary: "" },
-          experiences: expData.experiences || [],
-          educations: eduData.educations || [],
-          skills: skillsData.skills || [],
-          projects: projectsData.projects || [],
-          publications: pubData.publications || [],
-          awards: awardsData.awards || [],
-          certifications: certData.certifications || [],
-          languages: langData.languages || [],
-          volunteerExperiences: volData.volunteer_experiences || [],
-          references: refData.references || [],
-          hobbyInterests: hobbyData.hobby_interests || [],
-          professionalMemberships: pmData.professional_memberships || [],
-          patents: patentData.patents || [],
-          courseTrainings: courseData.course_trainings || [],
-          socialMediaLinks: socialData.social_media_links || [],
-          keyAchievements: keyAchData.key_achievements || [],
-          conferences: confData.conferences || [],
-          speakingEngagements: speakData.speaking_engagements || [],
-          licenses: licData.licenses || [],
+          about: (data.sections || []).find((s) => s.section_type === "about")?.section_data || { summary: "" },
+          experiences: data.experiences || [],
+          educations: data.educations || [],
+          skills: data.skills || [],
+          projects: data.projects || [],
+          publications: data.publications || [],
+          awards: data.awards || [],
+          certifications: data.certifications || [],
+          languages: data.languages || [],
+          volunteerExperiences: data.volunteer_experiences || [],
+          references: data.references || [],
+          hobbyInterests: data.hobby_interests || [],
+          professionalMemberships: data.professional_memberships || [],
+          patents: data.patents || [],
+          courseTrainings: data.course_trainings || [],
+          socialMediaLinks: data.social_media_links || [],
+          keyAchievements: data.key_achievements || [],
+          conferences: data.conferences || [],
+          speakingEngagements: data.speaking_engagements || [],
+          licenses: data.licenses || [],
         });
       } catch (error) {
         console.error("Error loading profile data:", error);
