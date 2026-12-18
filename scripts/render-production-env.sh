@@ -103,6 +103,8 @@ mkdir -p "$(dirname "$OUT")"
   printf 'LIVEKIT_PUBLIC_URL=%s\n' "${LIVEKIT_PUBLIC_URL:-}"
   printf 'LIVEKIT_API_KEY=%s\n' "${LIVEKIT_API_KEY:-}"
   printf 'LIVEKIT_API_SECRET=%s\n' "${LIVEKIT_API_SECRET:-}"
+  printf 'GOOGLE_CLIENT_ID=%s\n' "${GOOGLE_CLIENT_ID:-}"
+  printf 'GOOGLE_OAUTH_ENABLED=%s\n' "${GOOGLE_OAUTH_ENABLED:-0}"
   printf 'JWT_TOKEN_LOCATION=headers\n'
   printf 'JWT_COOKIE_SECURE=1\n'
   printf 'JWT_COOKIE_SAMESITE=None\n'
