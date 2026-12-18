@@ -3,8 +3,11 @@
 import pytest
 
 from backend.recommendations.evaluation import (
+    compare_labeled_runs,
     dcg,
+    evaluate_labeled_runs,
     evaluate_runs,
+    grades_from_matches,
     ndcg,
     reciprocal_rank,
 )
@@ -53,3 +56,22 @@ def test_a_matching_change_must_beat_the_baseline():
 
     assert improved["ndcg_at_k"] > baseline["ndcg_at_k"]
     assert improved["mrr"] > baseline["mrr"]
+
+
+def test_grades_from_matches_maps_labels():
+    assert grades_from_matches([12, 5, 7, 3], [5], [7]) == [0, 2, 1, 0]
+
+
+def test_labeled_runs_use_the_same_metric():
+    metrics = evaluate_labeled_runs([{"results": [5, 1], "relevant": [5]}])
+
+    assert metrics["ndcg_at_k"] == pytest.approx(1.0)
+    assert metrics["mrr"] == pytest.approx(1.0)
+
+
+def test_compare_flags_a_regression():
+    baseline = [{"results": [5, 1], "relevant": [5]}]
+    worse = [{"results": [1, 5], "relevant": [5]}]
+
+    assert compare_labeled_runs(baseline, worse)["regressed"] is True
+    assert compare_labeled_runs(baseline, baseline)["regressed"] is False

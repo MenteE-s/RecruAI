@@ -50,3 +50,39 @@ def evaluate_runs(runs, k: int = 10) -> dict:
         "ndcg_at_k": sum(ndcg(run, k) for run in usable) / len(usable),
         "mrr": sum(reciprocal_rank(run) for run in usable) / len(usable),
     }
+
+
+def grades_from_matches(match_ids, relevant_ids, weak_ids=()) -> list:
+    """Grade an ordered match list against labels: 2 relevant, 1 weak, 0 other."""
+    relevant = set(relevant_ids or ())
+    weak = set(weak_ids or ())
+    return [
+        2 if match_id in relevant else 1 if match_id in weak else 0
+        for match_id in (match_ids or [])
+    ]
+
+
+def evaluate_labeled_runs(runs, k: int = 10) -> dict:
+    """Metrics for runs shaped {"results": [ids], "relevant": [ids], "weak": [ids]}."""
+    graded = [
+        grades_from_matches(
+            run.get("results") or [],
+            run.get("relevant") or [],
+            run.get("weak") or [],
+        )
+        for run in runs or []
+    ]
+    return evaluate_runs(graded, k)
+
+
+def compare_labeled_runs(baseline_runs, candidate_runs, k: int = 10) -> dict:
+    """Baseline vs candidate on the same labeled pairs; `regressed` is the gate."""
+    baseline = evaluate_labeled_runs(baseline_runs, k)
+    candidate = evaluate_labeled_runs(candidate_runs, k)
+    return {
+        "baseline": baseline,
+        "candidate": candidate,
+        "delta_ndcg_at_k": candidate["ndcg_at_k"] - baseline["ndcg_at_k"],
+        "delta_mrr": candidate["mrr"] - baseline["mrr"],
+        "regressed": candidate["ndcg_at_k"] < baseline["ndcg_at_k"],
+    }
