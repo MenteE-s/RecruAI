@@ -2,7 +2,7 @@ name: Check DB Migrations
 
 on:
   pull_request:
-    branches: [main]
+    branches: [production]
     paths:
       - "backend/**"
 
