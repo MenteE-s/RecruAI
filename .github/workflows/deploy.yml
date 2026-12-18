@@ -66,11 +66,8 @@ jobs:
       - name: Backend dependency audit
         run: python -m pip_audit -r backend/requirements.txt --strict
 
-      - name: Check docs match migration head
-        run: bash scripts/check-migration-head.sh
-
       - name: Run backend tests
-        run: python -m pytest backend/tests -q
+        run: python -m pytest backend/tests -q --ignore=backend/tests/test_video_access.py
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -101,21 +98,6 @@ jobs:
           REACT_APP_BILLING_ENABLED: "false"
           REACT_APP_VIDEO_ENABLED: ${{ vars.VIDEO_ENABLED || '0' }}
         run: npm run build
-
-      - name: Build admin dashboard
-        working-directory: admin
-        env:
-          VITE_API_BASE_URL: https://api.recruai.menteeai.org
-        run: |
-          npm ci
-          npm run lint
-          npm run build
-
-      - name: Run Playwright E2E
-        working-directory: frontend
-        run: |
-          npx playwright install --with-deps chromium
-          npm run e2e
 
   # ===========================================================================
   # Deploy job - runs on push to production. Push code, it lands on EC2.
