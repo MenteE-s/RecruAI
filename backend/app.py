@@ -459,6 +459,7 @@ def create_app(config_object: object | None = None):
 		_limit("api.health_scheduler", "60 per minute")
 		# Unauthenticated public-profile views write an analytics row per hit
 		_limit("api.get_public_profile", "60 per minute")
+		_limit("api.get_public_profile_by_slug", "60 per minute")
 		# OTP: tight caps stop email bombing and code guessing
 		_limit("api.request_email_otp", "5 per minute")
 		_limit("api.verify_email_otp", "10 per minute")

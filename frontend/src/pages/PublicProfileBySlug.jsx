@@ -16,6 +16,7 @@ import EmploymentBadge from "../components/ui/EmploymentStatus";
 import MenteeLoader from "../components/ui/MenteeLoader";
 import { getCurrentUser, getUploadUrl } from "../utils/auth";
 import { api } from "../utils/apiClient";
+import { setRobotsMeta } from "../utils/robots";
 
 function formatMonthYear(value) {
   if (!value) return "";
@@ -142,6 +143,13 @@ export default function PublicProfileBySlug() {
 
     return () => { cancelled = true; };
   }, [slug]);
+
+  // The owner can opt out of search-engine indexing; the API reports that
+  // choice alongside the public payload (robots.txt cannot be per-profile).
+  useEffect(() => {
+    if (!data?.user) return;
+    setRobotsMeta(data.is_discoverable !== false);
+  }, [data]);
 
   const handleBack = () => {
     const cameFromApp =

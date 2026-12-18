@@ -1,3 +1,11 @@
 # https://www.robotstxt.org/robotstxt.html
 User-agent: *
-Disallow:
+# JSON APIs are not pages; keep crawlers off them entirely.
+Disallow: /api/
+# Private/workspace shells (they redirect to sign-in anyway).
+Disallow: /settings
+Disallow: /notifications
+
+# Public profiles (/in/<slug>) are indexable by default. A profile owner who
+# hides from search gets a per-page noindex meta tag instead, since robots.txt
+# cannot express per-profile rules.
