@@ -2,9 +2,9 @@ name: Deploy to AWS EC2
 
 on:
   push:
-    branches: [main]
+    branches: [production]
   pull_request:
-    branches: [main]
+    branches: [production]
     # Docs-only (or otherwise code-untouched) PRs skip CI entirely
     paths:
       - "backend/**"
@@ -22,7 +22,7 @@ env:
 
 jobs:
   # ===========================================================================
-  # Validate — runs for every PR and every push to main, and deploy depends on
+  # Validate - runs for every PR and every push to production, and deploy depends on
   # it. This is the test gate: a red backend or frontend test blocks the deploy.
   # NOTE: DB migration drift lives in check-migrations.yml.
   # ===========================================================================
@@ -118,11 +118,11 @@ jobs:
           npm run e2e
 
   # ===========================================================================
-  # Deploy job — runs on push to main. Push code, it lands on EC2.
+  # Deploy job - runs on push to production. Push code, it lands on EC2.
   # ===========================================================================
   deploy:
     needs: validate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/production'
     runs-on: ubuntu-latest
     environment: production
     concurrency: production

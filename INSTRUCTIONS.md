@@ -29,7 +29,7 @@
 
 ## 2. Repository workflow
 
-- Main integration branch: `underdev`. Production: `main` (protected, deploys via CI
+- Main integration branch: `underdev`. Production: `production` (protected, deploys via CI
   after manual approval). Create a feature branch off `underdev` for non-trivial work.
 - Never commit `.env` files, keys, dumps, uploads, or `node_modules`.
 - Keep migrations to **exactly one head**; CI enforces it
