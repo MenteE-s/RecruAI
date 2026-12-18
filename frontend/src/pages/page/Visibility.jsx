@@ -5,7 +5,8 @@
 // the copy here states the consequence rather than just the label.
 import { useEffect, useState } from "react";
 import PageManagerLayout from "../../components/page/PageManagerLayout";
-import { getCurrentUser, getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { getCurrentUser } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { useToast } from "../../components/ui/ToastContext";
 import { FiGlobe, FiUsers, FiFileText, FiInfo, FiAlertTriangle } from "react-icons/fi";
 
@@ -63,12 +64,7 @@ export default function PageVisibility() {
       try {
         const user = await getCurrentUser();
         if (!user?.organization_id) { setError("You don't have a company page yet."); return; }
-        const res = await fetch(`${getBackendUrl()}/api/organizations/${user.organization_id}`, {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        });
-        if (!res.ok) throw new Error("Could not load your page");
-        const data = await res.json();
+        const data = await api.get(`/api/organizations/${user.organization_id}`);
         if (cancelled) return;
         setOrgId(data.id);
         setState({
@@ -90,27 +86,20 @@ export default function PageVisibility() {
     setSavingKey(key);
     setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${orgId}/visibility`, {
-        method: "PUT",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify({ [key]: value }),
-      });
-      if (!res.ok) {
-        const b = await res.json().catch(() => ({}));
-        setState((s) => ({ ...s, [key]: previous }));
-        setError(b.error || "Could not update visibility.");
-        return;
-      }
+      await api.put(`/api/organizations/${orgId}/visibility`, { [key]: value });
       showToast({
         message: "Visibility updated",
         type: "success",
         position: "side",
         duration: 2000,
       });
-    } catch {
+    } catch (err) {
       setState((s) => ({ ...s, [key]: previous }));
-      setError("Network error. Please try again.");
+      setError(
+        err.status === 0
+          ? "Network error. Please try again."
+          : err.message || "Could not update visibility."
+      );
     } finally {
       setSavingKey(null);
     }

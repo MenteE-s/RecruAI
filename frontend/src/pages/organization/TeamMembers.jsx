@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiPlus,
   FiEdit2,
@@ -57,15 +57,12 @@ export default function TeamMembers() {
   useEffect(() => {
     const getOrgId = async () => {
       try {
-        const res = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.user?.organization_id) setOrganizationId(data.user.organization_id);
-          else setError("Unable to determine organization");
-          const permissions = data.user?.organization_permissions || [];
-          setCanManageTeam(permissions.includes("team.manage"));
-          setCanViewHiring(permissions.includes("hiring.view"));
-        } else setError("Failed to authenticate");
+        const data = await api.get("/api/auth/me");
+        if (data.user?.organization_id) setOrganizationId(data.user.organization_id);
+        else setError("Unable to determine organization");
+        const permissions = data.user?.organization_permissions || [];
+        setCanManageTeam(permissions.includes("team.manage"));
+        setCanViewHiring(permissions.includes("hiring.view"));
       } catch { setError("Network error"); }
     };
     getOrgId();
@@ -75,28 +72,27 @@ export default function TeamMembers() {
     if (!organizationId) return;
     setLoading(true); setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organizationId}/team-members`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) setTeamMembers(await res.json());
-      else setError((await res.json().catch(() => ({}))).error || "Failed to load team members");
-    } catch { setError("Network error. Please try again."); }
+      setTeamMembers(await api.get(`/api/organizations/${organizationId}/team-members`));
+    } catch (err) {
+      setError(err.status === 0 ? "Network error. Please try again." : err.message || "Failed to load team members");
+    }
     finally { setLoading(false); }
   };
   const loadHiredCandidates = async () => {
     if (!organizationId) return;
     setLoading(true); setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/applications?status=hired&organization_id=${organizationId}`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) setCandidates((await res.json()).data || []);
-      else setError((await res.json().catch(() => ({}))).error || "Failed to load hired candidates");
-    } catch { setError("Network error. Please try again."); }
+      const data = await api.get(`/api/applications?status=hired&organization_id=${organizationId}`);
+      setCandidates(data.data || []);
+    } catch (err) {
+      setError(err.status === 0 ? "Network error. Please try again." : err.message || "Failed to load hired candidates");
+    }
     finally { setLoading(false); }
   };
   const loadInvitations = async () => {
     if (!organizationId) return;
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organizationId}/invitations`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) setInvitations(await res.json());
-      else setInvitations([]);
+      setInvitations(await api.get(`/api/organizations/${organizationId}/invitations`));
     } catch { setInvitations([]); }
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -105,63 +101,56 @@ export default function TeamMembers() {
   const inviteMember = async (formData) => {
     setSaving(true); setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organizationId}/invite`, { method: "POST", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify(formData) });
-      const result = await res.json().catch(() => ({}));
-      if (res.ok) { setShowInviteModal(false); loadTeamMembers(); loadInvitations(); }
-      else {
-        if (result.invitation) loadInvitations();
-        setError(result.error || "Failed to invite member");
-      }
-    } catch { setError("Network error. Please try again."); }
+      await api.post(`/api/organizations/${organizationId}/invite`, formData);
+      setShowInviteModal(false); loadTeamMembers(); loadInvitations();
+    } catch (err) { setError(err.message || "Failed to invite member"); }
     finally { setSaving(false); }
   };
   const resendInvitation = async (invitation) => {
     setInvitationActionId(invitation.id); setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organizationId}/invitations/${invitation.id}/resend`, { method: "POST", credentials: "include", headers: getAuthHeaders() });
-      const result = await res.json().catch(() => ({}));
-      if (res.ok && result.invitation) {
+      const result = await api.post(`/api/organizations/${organizationId}/invitations/${invitation.id}/resend`);
+      if (result.invitation) {
         setInvitations((prev) => prev.map((item) => item.id === result.invitation.id ? result.invitation : item));
       } else {
-        setError(result.error || "Failed to resend invitation");
+        setError("Failed to resend invitation");
       }
-    } catch { setError("Network error. Please try again."); }
+    } catch (err) { setError(err.message || "Network error. Please try again."); }
     finally { setInvitationActionId(null); }
   };
   const revokeInvitation = async (invitation) => {
     if (!window.confirm(`Revoke the invitation for ${invitation.email}?`)) return;
     setInvitationActionId(invitation.id); setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organizationId}/invitations/${invitation.id}`, { method: "DELETE", credentials: "include", headers: getAuthHeaders() });
-      const result = await res.json().catch(() => ({}));
-      if (res.ok) setInvitations((prev) => prev.filter((item) => item.id !== invitation.id));
-      else setError(result.error || "Failed to revoke invitation");
-    } catch { setError("Network error. Please try again."); }
+      await api.del(`/api/organizations/${organizationId}/invitations/${invitation.id}`);
+      setInvitations((prev) => prev.filter((item) => item.id !== invitation.id));
+    } catch (err) { setError(err.message || "Failed to revoke invitation"); }
     finally { setInvitationActionId(null); }
   };
   const editMember = async (formData) => {
     if (!editingMember) return;
     setSaving(true); setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organizationId}/team-members/${editingMember.id}`, { method: "PUT", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify(formData) });
-      if (res.ok) { setShowEditModal(false); setEditingMember(null); loadTeamMembers(); } else setError((await res.json().catch(() => ({}))).error || "Failed to update member");
-    } catch { setError("Network error. Please try again."); }
+      await api.put(`/api/organizations/${organizationId}/team-members/${editingMember.id}`, formData);
+      setShowEditModal(false); setEditingMember(null); loadTeamMembers();
+    } catch (err) { setError(err.message || "Failed to update member"); }
     finally { setSaving(false); }
   };
   const deleteMember = async () => {
     if (!editingMember) return;
     setSaving(true); setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organizationId}/team-members/${editingMember.id}`, { method: "DELETE", credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) { setShowDeleteConfirm(false); setEditingMember(null); loadTeamMembers(); } else setError((await res.json().catch(() => ({}))).error || "Failed to delete member");
-    } catch { setError("Network error. Please try again."); }
+      await api.del(`/api/organizations/${organizationId}/team-members/${editingMember.id}`);
+      setShowDeleteConfirm(false); setEditingMember(null); loadTeamMembers();
+    } catch (err) { setError(err.message || "Failed to delete member"); }
     finally { setSaving(false); }
   };
   const toggleOnboardingStatus = async (applicationId, currentlyOnboarded, candidateName) => {
     try {
       const endpoint = currentlyOnboarded ? `/api/applications/${applicationId}/offboard` : `/api/applications/${applicationId}/onboard`;
-      const res = await fetch(`${getBackendUrl()}${endpoint}`, { method: "POST", credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) { await loadHiredCandidates(); alert(`Candidate ${candidateName} ${currentlyOnboarded ? "removed from" : "added to"} onboarded list`); } else throw new Error((await res.json().catch(() => ({}))).error || "Failed to update onboarding status");
+      await api.post(endpoint);
+      await loadHiredCandidates();
+      alert(`Candidate ${candidateName} ${currentlyOnboarded ? "removed from" : "added to"} onboarded list`);
     } catch (err) { alert(`Error updating onboarding status: ${err.message}`); }
   };
 

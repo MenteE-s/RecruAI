@@ -7,7 +7,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import PageManagerLayout from "../../components/page/PageManagerLayout";
-import { getCurrentUser, getBackendUrl, getAuthHeaders, getUploadUrl } from "../../utils/auth";
+import { getCurrentUser, getUploadUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiBriefcase, FiMail, FiMapPin, FiCheck, FiAlertTriangle,
   FiArrowRight, FiPlusCircle, FiGlobe,
@@ -39,11 +40,8 @@ export default function PageOverview() {
       const user = await getCurrentUser();
       if (!user?.organization_id || cancelled) return;
       try {
-        const res = await fetch(`${getBackendUrl()}/api/organizations/${user.organization_id}`, {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        });
-        if (res.ok && !cancelled) setOrg(await res.json());
+        const orgData = await api.get(`/api/organizations/${user.organization_id}`);
+        if (!cancelled) setOrg(orgData);
       } catch { /* non-fatal: the checklist just stays empty */ }
     })();
     return () => { cancelled = true; };

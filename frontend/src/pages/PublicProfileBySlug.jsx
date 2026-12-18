@@ -14,9 +14,8 @@ import {
 import DashboardLayout from "../components/layout/DashboardLayout";
 import EmploymentBadge from "../components/ui/EmploymentStatus";
 import MenteeLoader from "../components/ui/MenteeLoader";
-import {
-  getBackendUrl, getCurrentUser, getUploadUrl,
-} from "../utils/auth";
+import { getCurrentUser, getUploadUrl } from "../utils/auth";
+import { api } from "../utils/apiClient";
 
 function formatMonthYear(value) {
   if (!value) return "";
@@ -113,14 +112,13 @@ export default function PublicProfileBySlug() {
     setNotFound(false);
     setLoadError(false);
 
-    const profileRequest = fetch(
-      `${getBackendUrl()}/api/in/${encodeURIComponent(slug || "")}`,
-      { credentials: "include" }
-    ).then(async (response) => {
-      if (response.status === 404) return { missing: true };
-      if (!response.ok) throw new Error("failed");
-      return { payload: await response.json() };
-    });
+    const profileRequest = api
+      .get(`/api/in/${encodeURIComponent(slug || "")}`)
+      .then((payload) => ({ payload }))
+      .catch((err) => {
+        if (err.status === 404) return { missing: true };
+        throw err;
+      });
 
     Promise.allSettled([profileRequest, getCurrentUser()])
       .then(([profileResult, viewerResult]) => {

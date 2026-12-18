@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { verifyTokenWithServer, getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { verifyTokenWithServer } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { useToast } from "../../components/ui/ToastContext";
 import { COUNTRIES, CURRENCIES, formatSalaryRange, splitLocation, joinLocation } from "../../utils/jobMeta";
 import {
@@ -57,11 +58,8 @@ export default function JobPosts() {
       if (!id) return;
       // Org-scoped: only this company's posts (the old /api/posts call
       // returned every company's listings, which inflated the counts).
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${id}/posts`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) {
-        const json = await res.json();
-        setPosts(Array.isArray(json) ? json : json.data || []);
-      }
+      const json = await api.get(`/api/organizations/${id}/posts`);
+      setPosts(Array.isArray(json) ? json : json.data || []);
     } catch (e) { console.error(e); } finally { setLoading(false); }
   };
 
@@ -79,23 +77,22 @@ export default function JobPosts() {
     if (saving) return;
     setSaving(true);
     try {
-      const url = editingPost ? `${getBackendUrl()}/api/posts/${editingPost.id}` : `${getBackendUrl()}/api/posts`;
-      const method = editingPost ? "PUT" : "POST";
+      const path = editingPost ? `/api/posts/${editingPost.id}` : "/api/posts";
       const orgId = editingPost?.organization_id ?? organizationId;
       if (!orgId) { showToast({ message: "Unable to determine your organization. Please sign in again.", type: "error" }); return; }
       const payload = { ...formData, location: joinLocation({ city: locCity, country: locCountry, remote: locRemote }), organization_id: orgId, requirements: formData.requirements.filter((r) => r.trim()) };
-      const res = await fetch(url, { method, headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify(payload) });
-      if (res.ok) { await fetchPosts(organizationId); resetForm(); setShowPublishConfirm(false); showToast({ message: editingPost ? "Job post updated!" : "Job post published!", type: "success" }); } else showToast({ message: (await res.json().catch(() => ({})))?.error || "Failed to save", type: "error" });
-    } catch { showToast({ message: "Failed to save job post", type: "error" }); }
+      await api.request(path, { method: editingPost ? "PUT" : "POST", body: payload });
+      await fetchPosts(organizationId); resetForm(); setShowPublishConfirm(false); showToast({ message: editingPost ? "Job post updated!" : "Job post published!", type: "success" });
+    } catch (err) { showToast({ message: err.message || "Failed to save job post", type: "error" }); }
     finally { setSaving(false); }
   };
   const handleDelete = async (postId) => { setPostToDelete(postId); setShowDeleteConfirm(true); };
   const confirmDelete = async () => {
     if (!postToDelete) return;
     try {
-      const res = await fetch(`${getBackendUrl()}/api/posts/${postToDelete}`, { method: "DELETE", credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) { await fetchPosts(organizationId); setShowDeleteConfirm(false); setPostToDelete(null); showToast({ message: "Deleted", type: "success" }); } else showToast({ message: "Failed to delete", type: "error" });
-    } catch { showToast({ message: "Failed to delete", type: "error" }); }
+      await api.del(`/api/posts/${postToDelete}`);
+      await fetchPosts(organizationId); setShowDeleteConfirm(false); setPostToDelete(null); showToast({ message: "Deleted", type: "success" });
+    } catch (err) { showToast({ message: err.message || "Failed to delete", type: "error" }); }
   };
   const openForm = (post) => {
     if (post) {

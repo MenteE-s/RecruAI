@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getBackendUrl, getAuthHeaders, getCurrentUserId } from "../../utils/auth";
+import { getCurrentUserId } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { formatDate } from "../../utils/timezone";
 import DualTime from "../../components/ui/DualTime";
 import {
@@ -37,11 +38,7 @@ export default function Analytics() {
 
   const fetchInterviewAnalytics = async (uid) => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/users/${uid || userId}/analytics`, {
-        headers: getAuthHeaders(),
-        credentials: "include",
-      });
-      if (response.ok) setAnalytics(await response.json());
+      setAnalytics(await api.get(`/api/users/${uid || userId}/analytics`));
     } catch (error) {
       console.error("Error fetching interview analytics:", error);
     } finally {

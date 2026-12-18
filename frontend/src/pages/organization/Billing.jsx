@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import DashboardLayout from '../../components/layout/DashboardLayout';
-import { getBackendUrl, getAuthHeaders } from '../../utils/auth';
+import { api } from '../../utils/apiClient';
 import Chip from '../../components/ui/Chip';
 import MenteeLoader from '../../components/ui/MenteeLoader';
 import { BILLING_BETA_MESSAGE, BILLING_ENABLED } from '../../utils/billing';
@@ -18,9 +18,7 @@ export default function Billing() {
   const fetchUserData = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${getBackendUrl()}/api/auth/me`, { headers: getAuthHeaders() });
-      if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-      const data = await response.json();
+      const data = await api.get("/api/auth/me");
       setUserData(data.user || {});
       setOrganization(data.user?.organization || null);
     } catch (err) {
@@ -35,11 +33,8 @@ export default function Billing() {
       setUsageLoading(true);
       const orgId = organization?.id;
       if (orgId) {
-        const response = await fetch(`${getBackendUrl()}/api/organizations/${orgId}/usage`, { headers: getAuthHeaders() });
-        if (response.ok) {
-          const data = await response.json();
-          setTokenUsage(data.usage || []);
-        } else setTokenUsage([]);
+        const data = await api.get(`/api/organizations/${orgId}/usage`);
+        setTokenUsage(data.usage || []);
       }
     } catch (err) {
       setTokenUsage([]);

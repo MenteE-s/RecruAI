@@ -3,13 +3,8 @@ import { useNavigate, Link } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import OrganizationNavbar from "../../components/layout/OrganizationNavbar";
 import Card from "../../components/ui/Card";
-import {
-
-getUploadUrl,
-getBackendUrl,
-getAuthHeaders,
-orgPath
-} from "../../utils/auth";
+import { getUploadUrl, orgPath } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiSearch,
   FiBriefcase,
@@ -34,21 +29,16 @@ export default function BrowseOrganizations() {
     setError(null);
 
     try {
-      const response = await fetch(`${getBackendUrl()}/api/organizations`, {
-        credentials: "include",
-        headers: getAuthHeaders(),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        setOrganizations(data);
-        setFilteredOrganizations(data);
-      } else {
-        setError("Failed to load organizations");
-      }
+      const data = await api.get("/api/organizations");
+      setOrganizations(data);
+      setFilteredOrganizations(data);
     } catch (err) {
       console.error("Error loading organizations:", err);
-      setError("Network error. Please try again.");
+      setError(
+        err.status === 0
+          ? "Network error. Please try again."
+          : err.message || "Failed to load organizations"
+      );
     } finally {
       setLoading(false);
     }

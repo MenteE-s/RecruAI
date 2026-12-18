@@ -17,7 +17,8 @@ import {
   FiUsers, FiCalendar, FiHome, FiImage, FiLoader,
 } from "react-icons/fi";
 import { useToast } from "../../components/ui/ToastContext";
-import { getBackendUrl, getAuthHeaders, getCurrentUser, orgPath } from "../../utils/auth";
+import { getCurrentUser, orgPath } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 
 const inputCls =
   "w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-lg text-[13px] text-gray-900 placeholder-gray-400 focus:outline-none focus:border-blue-500 focus:bg-white transition-colors";
@@ -181,15 +182,12 @@ export default function CreatePage() {
         if (v !== "" && v != null) payload[k] = typeof v === "string" ? v.trim() : v;
       });
 
-      const res = await fetch(`${getBackendUrl()}/api/organizations/page`, {
-        method: "POST",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "Could not create the page.");
+      let data;
+      try {
+        data = await api.post("/api/organizations/page", payload);
+      } catch (err) {
+        if (err.status === 0) throw err;
+        setError(err.message || "Could not create the page.");
         return;
       }
 
@@ -198,12 +196,7 @@ export default function CreatePage() {
         try {
           const fd = new FormData();
           fd.append("profile_image", logo);
-          await fetch(`${getBackendUrl()}/api/organizations/${data.id}/upload-profile-image`, {
-            method: "POST",
-            headers: getAuthHeaders(),
-            credentials: "include",
-            body: fd,
-          });
+          await api.post(`/api/organizations/${data.id}/upload-profile-image`, fd);
         } catch {
           // Ignore: they can add a logo later from the page settings.
         }

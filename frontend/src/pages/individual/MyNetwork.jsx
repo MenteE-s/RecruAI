@@ -3,7 +3,8 @@ import { useNavigate, Link } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import FollowButton from "../../components/ui/FollowButton";
 import MenteeLoader from "../../components/ui/MenteeLoader";
-import { getBackendUrl, getAuthHeaders, getUploadUrl, orgPath, postPath } from "../../utils/auth";
+import { getUploadUrl, orgPath, postPath } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { getFollows } from "../../utils/follows";
 import { FiBell, FiMapPin, FiBriefcase, FiUsers } from "react-icons/fi";
 
@@ -41,28 +42,20 @@ export default function MyNetwork() {
     const load = async () => {
       setLoading(true);
       try {
-        const [followList, notifRes, postsRes] = await Promise.all([
+        const [followList, notifications, posts] = await Promise.all([
           getFollows().catch(() => []),
-          fetch(`${getBackendUrl()}/api/notifications?per_page=5`, {
-            credentials: "include",
-            headers: getAuthHeaders(),
-          }).catch(() => null),
-          fetch(`${getBackendUrl()}/api/posts?status=active&per_page=50`, {
-            credentials: "include",
-            headers: getAuthHeaders(),
-          }).catch(() => null),
+          api.get("/api/notifications?per_page=5").catch(() => null),
+          api.get("/api/posts?status=active&per_page=50").catch(() => null),
         ]);
         setFollows(followList);
 
-        if (notifRes && notifRes.ok) {
-          const data = await notifRes.json();
-          setNotifications(data.data || []);
+        if (notifications) {
+          setNotifications(notifications.data || []);
         }
 
         // Discover: most-hiring companies the user doesn't follow yet
-        if (postsRes && postsRes.ok) {
-          const data = await postsRes.json();
-          const allJobs = data.data || [];
+        if (posts) {
+          const allJobs = posts.data || [];
           const followedIds = new Set(followList.map((f) => f.organization_id));
           const map = new Map();
           allJobs.forEach((j) => {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { getBackendUrl, getAuthHeaders, getCurrentUserId, postPath } from "../../utils/auth";
+import { getCurrentUserId, postPath } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { useNavigate, Link } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import { formatDate } from "../../utils/timezone";
@@ -43,14 +44,7 @@ export default function AppliedJobs() {
     try {
       const userId = await getCurrentUserId();
       if (!userId) { setLoading(false); return; }
-      const response = await fetch(`${getBackendUrl()}/api/applied-jobs/user/${userId}`, {
-        credentials: "include",
-        headers: getAuthHeaders(),
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setAppliedJobs(data);
-      }
+      setAppliedJobs(await api.get(`/api/applied-jobs/user/${userId}`));
     } catch (error) {
       console.error("Error fetching applied jobs:", error);
     } finally {
@@ -62,19 +56,10 @@ export default function AppliedJobs() {
     if (!window.confirm("Are you sure you want to cancel this job application?")) return;
     setCancelling(applicationId);
     try {
-      const response = await fetch(`${getBackendUrl()}/api/applied-jobs/${applicationId}`, {
-        method: "DELETE",
-        credentials: "include",
-        headers: getAuthHeaders(),
-      });
-      if (response.ok) {
-        setAppliedJobs(appliedJobs.map((app) => (app.id === applicationId ? { ...app, status: "withdrawn", pipeline_stage: "withdrawn" } : app)));
-      } else {
-        const error = await response.json();
-        alert(error.error || "Failed to cancel application");
-      }
+      await api.del(`/api/applied-jobs/${applicationId}`);
+      setAppliedJobs(appliedJobs.map((app) => (app.id === applicationId ? { ...app, status: "withdrawn", pipeline_stage: "withdrawn" } : app)));
     } catch (error) {
-      alert("Failed to cancel application");
+      alert(error.message || "Failed to cancel application");
     } finally {
       setCancelling(null);
     }

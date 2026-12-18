@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { useToast } from "../../components/ui/ToastContext";
 import { COUNTRIES, CURRENCIES, formatSalaryRange, splitLocation, joinLocation } from "../../utils/jobMeta";
 import {
@@ -48,33 +48,25 @@ export default function JobPostDetails() {
 
   const fetchPost = async () => {
     try {
-      const res = await fetch(`${getBackendUrl()}/api/posts/${id}`, {
-        credentials: "include",
-        headers: getAuthHeaders(),
+      const data = await api.get(`/api/posts/${id}`);
+      const p = data.data || data;
+      setPost(p);
+      const loc = splitLocation(p.location || "");
+      setLocCity(loc.city);
+      setLocCountry(loc.country);
+      setLocRemote(loc.remote);
+      setFormData({
+        title: p.title || "",
+        description: p.description || "",
+        employment_type: p.employment_type || "Full-time",
+        category: p.category || "",
+        salary_min: p.salary_min || "",
+        salary_max: p.salary_max || "",
+        salary_currency: p.salary_currency || "USD",
+        requirements: p.requirements || [],
+        application_deadline: p.application_deadline ? p.application_deadline.split("T")[0] : "",
+        status: p.status || "active",
       });
-      if (res.ok) {
-        const data = await res.json();
-        const p = data.data || data;
-        setPost(p);
-        const loc = splitLocation(p.location || "");
-        setLocCity(loc.city);
-        setLocCountry(loc.country);
-        setLocRemote(loc.remote);
-        setFormData({
-          title: p.title || "",
-          description: p.description || "",
-          employment_type: p.employment_type || "Full-time",
-          category: p.category || "",
-          salary_min: p.salary_min || "",
-          salary_max: p.salary_max || "",
-          salary_currency: p.salary_currency || "USD",
-          requirements: p.requirements || [],
-          application_deadline: p.application_deadline ? p.application_deadline.split("T")[0] : "",
-          status: p.status || "active",
-        });
-      } else {
-        showToast({ message: "Failed to load job post", type: "error" });
-      }
     } catch {
       showToast({ message: "Failed to load job post", type: "error" });
     } finally {
@@ -87,18 +79,10 @@ export default function JobPostDetails() {
     setSaving(true);
     try {
       const payload = { ...formData, location: joinLocation({ city: locCity, country: locCountry, remote: locRemote }), requirements: formData.requirements.filter((r) => r.trim()) };
-      const res = await fetch(`${getBackendUrl()}/api/posts/${id}`, {
-        method: "PUT",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        const updated = await res.json();
-        setPost(updated.data || updated);
-        setEditing(false);
-        showToast({ message: "Job post updated", type: "success" });
-      } else showToast({ message: "Failed to update", type: "error" });
+      const updated = await api.put(`/api/posts/${id}`, payload);
+      setPost(updated.data || updated);
+      setEditing(false);
+      showToast({ message: "Job post updated", type: "success" });
     } catch {
       showToast({ message: "Failed to update", type: "error" });
     } finally {
@@ -109,15 +93,9 @@ export default function JobPostDetails() {
   const handleDelete = async () => {
     if (!window.confirm("Delete this job post? This cannot be undone.")) return;
     try {
-      const res = await fetch(`${getBackendUrl()}/api/posts/${id}`, {
-        method: "DELETE",
-        credentials: "include",
-        headers: getAuthHeaders(),
-      });
-      if (res.ok) {
-        showToast({ message: "Deleted", type: "success" });
-        navigate("/org/jobs");
-      } else showToast({ message: "Failed to delete", type: "error" });
+      await api.del(`/api/posts/${id}`);
+      showToast({ message: "Deleted", type: "success" });
+      navigate("/org/jobs");
     } catch {
       showToast({ message: "Failed to delete", type: "error" });
     }

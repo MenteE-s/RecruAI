@@ -2,12 +2,8 @@ import { useState, useEffect } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import OrganizationNavbar from "../../components/layout/OrganizationNavbar";
 import Card from "../../components/ui/Card";
-import {
-
-  getBackendUrl,
-  getAuthHeaders,
-  getCurrentUser,
-} from "../../utils/auth";
+import { getCurrentUser } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 
 export default function Reports() {
 
@@ -24,23 +20,14 @@ export default function Reports() {
       const me = await getCurrentUser();
       const orgId = me?.organization_id;
       if (!orgId) { setError("No organization found for this user"); setLoading(false); return; }
-      const response = await fetch(
-        `${getBackendUrl()}/api/organizations/${orgId}/analytics`,
-        {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        }
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        setAnalytics(data);
-      } else {
-        setError("Failed to load analytics data");
-      }
+      setAnalytics(await api.get(`/api/organizations/${orgId}/analytics`));
     } catch (error) {
       console.error("Error fetching analytics:", error);
-      setError("Network error. Please try again.");
+      setError(
+        error.status === 0
+          ? "Network error. Please try again."
+          : error.message || "Failed to load analytics data"
+      );
     } finally {
       setLoading(false);
     }

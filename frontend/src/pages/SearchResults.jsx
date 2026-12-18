@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import GlobalSearch, { resultTarget } from "../components/search/GlobalSearch";
 import MenteeLoader from "../components/ui/MenteeLoader";
-import { getBackendUrl, getAuthHeaders, getUploadUrl } from "../utils/auth";
+import { getUploadUrl } from "../utils/auth";
+import { api } from "../utils/apiClient";
 import { bestResult, withoutTopResult } from "../utils/searchRanking";
 import {
   FiSearch, FiUser, FiBriefcase, FiFileText, FiClock, FiArrowRight,
@@ -213,12 +214,8 @@ export default function SearchResults() {
     if (typeFilter) qs.set("employment_type", typeFilter);
     if (postedFilter) qs.set("posted", postedFilter);
     if (sortFilter) qs.set("sort", sortFilter);
-    fetch(`${getBackendUrl()}/api/search?${qs.toString()}`, {
-      credentials: "include",
-      headers: getAuthHeaders(),
-      signal: controller.signal,
-    })
-      .then((r) => (r.ok ? r.json() : Promise.reject(r)))
+    api
+      .get(`/api/search?${qs.toString()}`, { signal: controller.signal })
       .then(setData)
       .catch((e) => { if (e.name !== "AbortError") setError("Search failed. Please try again."); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });

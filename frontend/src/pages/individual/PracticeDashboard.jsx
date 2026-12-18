@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { verifyTokenWithServer, getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { verifyTokenWithServer } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiTarget,
   FiClock,
@@ -26,15 +27,13 @@ export default function PracticeDashboard() {
   const [user, setUser] = useState(null);
   const navigate = useNavigate();
 
-  const agentsUrl = `${getBackendUrl()}/api/practice-ai-agents`;
+  const agentsUrl = "/api/practice-ai-agents";
 
   const loadAgents = useCallback(async () => {
     setAgentsLoading(true);
     setAgentsError("");
     try {
-      const res = await fetch(agentsUrl, { headers: getAuthHeaders() });
-      if (!res.ok) throw new Error("Could not load practice agents");
-      setAgents(await res.json());
+      setAgents(await api.get(agentsUrl));
     } catch (err) {
       setAgentsError(err.message || "Could not load practice agents");
     } finally {
@@ -62,13 +61,10 @@ export default function PracticeDashboard() {
     let agent = agents[0];
     if (!agent) {
       try {
-        const createRes = await fetch(agentsUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...getAuthHeaders() },
-          body: JSON.stringify({ name: "Practice Interviewer", industry: "General" }),
+        agent = await api.post(agentsUrl, {
+          name: "Practice Interviewer",
+          industry: "General",
         });
-        if (!createRes.ok) throw new Error("Could not create a default practice agent");
-        agent = await createRes.json();
         setAgents((prev) => [...prev, agent]);
       } catch (err) {
         setAgentsError(err.message || "Create a practice AI agent before starting a session.");
@@ -77,19 +73,9 @@ export default function PracticeDashboard() {
     }
 
     try {
-      const scheduleRes = await fetch(
-        `${getBackendUrl()}/api/practice-ai-agents/${agent.id}/schedule-practice`,
-        { method: "POST", headers: getAuthHeaders() }
+      const data = await api.post(
+        `/api/practice-ai-agents/${agent.id}/schedule-practice`
       );
-      if (!scheduleRes.ok) {
-        let detail = "Could not start the practice session.";
-        try {
-          const data = await scheduleRes.json();
-          detail = data.message || data.error || detail;
-        } catch { /* ignore */ }
-        throw new Error(detail);
-      }
-      const data = await scheduleRes.json();
       navigate(`/in/practice/${data.id}`);
     } catch (err) {
       setAgentsError(err.message || "Could not start practice session.");

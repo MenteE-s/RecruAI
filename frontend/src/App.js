@@ -17,7 +17,8 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import ProtectedRoute from "./components/ProtectedRoute";
 import PageManagerLayout from "./components/page/PageManagerLayout";
 import { verifyTokenWithServer } from "./utils/auth";
-import { getBackendUrl, getAuthHeaders, getSafeNextPath } from "./utils/auth";
+import { getSafeNextPath } from "./utils/auth";
+import { api } from "./utils/apiClient";
 import MenteeLoader from "./components/ui/MenteeLoader";
 import socketService from "./utils/socket";
 
@@ -156,11 +157,7 @@ function LegacyOrgIdRedirect() {
   useEffect(() => {
     let cancelled = false;
     if (!orgId) return;
-    fetch(`${getBackendUrl()}/api/organizations/${orgId}`, {
-      credentials: "include",
-      headers: getAuthHeaders(),
-    })
-      .then((r) => (r.ok ? r.json() : null))
+    api.get(`/api/organizations/${orgId}`)
       .then((d) => {
         if (cancelled) return;
         if (d?.slug) setSlug(d.slug);
@@ -206,11 +203,7 @@ function LegacyOwnOrgRedirect() {
   useEffect(() => {
     if (!slug) return;
     let cancelled = false;
-    fetch(`${getBackendUrl()}/api/organizations/${slug}`, {
-      credentials: "include",
-      headers: getAuthHeaders(),
-    })
-      .then((r) => (r.ok ? r.json() : null))
+    api.get(`/api/organizations/${slug}`)
       .then((d) => { if (!cancelled && d?.slug) setOwnSlug(d.slug); })
       .catch(() => {});
     return () => { cancelled = true; };

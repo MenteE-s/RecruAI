@@ -2,12 +2,8 @@ import { useState, useEffect } from "react";
 import { FiChevronDown } from "react-icons/fi";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import IndividualNavbar from "../../components/layout/IndividualNavbar";
-import {
-
-  getBackendUrl,
-  getAuthHeaders,
-  getCurrentUser,
-} from "../../utils/auth";
+import { getCurrentUser } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 
 
 import ProfileBanner from "./components/ProfileBanner";
@@ -101,59 +97,31 @@ export default function Profile() {
     const loadProfileData = async () => {
       try {
         const [
-          aboutRes, expRes, eduRes, skillsRes, projectsRes,
-          pubRes, awardsRes, certRes, langRes, volRes,
-          refRes, hobbyRes, pmRes, patentRes, courseRes,
-          socialRes, keyAchRes, confRes, speakRes, licRes,
-        ] = await Promise.all([
-          fetch(`${getBackendUrl()}/api/profile/sections`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/experiences`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/educations`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/skills`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/projects`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/publications`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/awards`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/certifications`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/languages`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/volunteer-experiences`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/references`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/hobby-interests`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/professional-memberships`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/patents`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/course-trainings`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/social-media-links`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/key-achievements`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/conferences`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/speaking-engagements`, { credentials: "include", headers: getAuthHeaders() }),
-          fetch(`${getBackendUrl()}/api/profile/licenses`, { credentials: "include", headers: getAuthHeaders() }),
-        ]);
-
-        const [
           aboutData, expData, eduData, skillsData, projectsData,
           pubData, awardsData, certData, langData, volData,
           refData, hobbyData, pmData, patentData, courseData,
           socialData, keyAchData, confData, speakData, licData,
         ] = await Promise.all([
-          aboutRes.ok ? aboutRes.json() : { sections: [] },
-          expRes.ok ? expRes.json() : { experiences: [] },
-          eduRes.ok ? eduRes.json() : { educations: [] },
-          skillsRes.ok ? skillsRes.json() : { skills: [] },
-          projectsRes.ok ? projectsRes.json() : { projects: [] },
-          pubRes.ok ? pubRes.json() : { publications: [] },
-          awardsRes.ok ? awardsRes.json() : { awards: [] },
-          certRes.ok ? certRes.json() : { certifications: [] },
-          langRes.ok ? langRes.json() : { languages: [] },
-          volRes.ok ? volRes.json() : { volunteer_experiences: [] },
-          refRes.ok ? refRes.json() : { references: [] },
-          hobbyRes.ok ? hobbyRes.json() : { hobby_interests: [] },
-          pmRes.ok ? pmRes.json() : { professional_memberships: [] },
-          patentRes.ok ? patentRes.json() : { patents: [] },
-          courseRes.ok ? courseRes.json() : { course_trainings: [] },
-          socialRes.ok ? socialRes.json() : { social_media_links: [] },
-          keyAchRes.ok ? keyAchRes.json() : { key_achievements: [] },
-          confRes.ok ? confRes.json() : { conferences: [] },
-          speakRes.ok ? speakRes.json() : { speaking_engagements: [] },
-          licRes.ok ? licRes.json() : { licenses: [] },
+          api.get("/api/profile/sections").catch(() => ({ sections: [] })),
+          api.get("/api/profile/experiences").catch(() => ({ experiences: [] })),
+          api.get("/api/profile/educations").catch(() => ({ educations: [] })),
+          api.get("/api/profile/skills").catch(() => ({ skills: [] })),
+          api.get("/api/profile/projects").catch(() => ({ projects: [] })),
+          api.get("/api/profile/publications").catch(() => ({ publications: [] })),
+          api.get("/api/profile/awards").catch(() => ({ awards: [] })),
+          api.get("/api/profile/certifications").catch(() => ({ certifications: [] })),
+          api.get("/api/profile/languages").catch(() => ({ languages: [] })),
+          api.get("/api/profile/volunteer-experiences").catch(() => ({ volunteer_experiences: [] })),
+          api.get("/api/profile/references").catch(() => ({ references: [] })),
+          api.get("/api/profile/hobby-interests").catch(() => ({ hobby_interests: [] })),
+          api.get("/api/profile/professional-memberships").catch(() => ({ professional_memberships: [] })),
+          api.get("/api/profile/patents").catch(() => ({ patents: [] })),
+          api.get("/api/profile/course-trainings").catch(() => ({ course_trainings: [] })),
+          api.get("/api/profile/social-media-links").catch(() => ({ social_media_links: [] })),
+          api.get("/api/profile/key-achievements").catch(() => ({ key_achievements: [] })),
+          api.get("/api/profile/conferences").catch(() => ({ conferences: [] })),
+          api.get("/api/profile/speaking-engagements").catch(() => ({ speaking_engagements: [] })),
+          api.get("/api/profile/licenses").catch(() => ({ licenses: [] })),
         ]);
 
         setProfileData({
@@ -218,22 +186,13 @@ export default function Profile() {
     };
 
     try {
-      const endpoint = `${getBackendUrl()}/api/profile/${endpointMap[type]}/${item.id}`;
-      const response = await fetch(endpoint, {
-        method: "DELETE",
-        headers: getAuthHeaders(),
-        credentials: "include",
-      });
-
-      if (response.ok) {
-        setProfileData((prev) => ({ ...prev, [type]: prev[type].filter((_, i) => i !== index) }));
-        setShowDeleteConfirm(null);
-      } else {
-        setError("Failed to delete item");
-      }
+      const endpoint = `/api/profile/${endpointMap[type]}/${item.id}`;
+      await api.del(endpoint);
+      setProfileData((prev) => ({ ...prev, [type]: prev[type].filter((_, i) => i !== index) }));
+      setShowDeleteConfirm(null);
     } catch (error) {
       console.error("Error deleting item:", error);
-      setError("Network error. Please try again.");
+      setError(error.status === 0 ? "Network error. Please try again." : error.message || "Failed to delete item");
     }
   };
 
@@ -245,47 +204,38 @@ export default function Profile() {
     try {
       const { type, data: existingItem } = editingItem;
       const apiType = type.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
-      let endpoint = `${getBackendUrl()}/api/profile/${apiType}`;
-      let method = existingItem ? "PUT" : "POST";
+      let endpoint = `/api/profile/${apiType}`;
 
       if (existingItem?.id) endpoint += `/${existingItem.id}`;
 
-      const response = await fetch(endpoint, {
-        method,
-        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
-        credentials: "include",
-        body: JSON.stringify(itemData),
+      const result = await api.request(endpoint, {
+        method: existingItem ? "PUT" : "POST",
+        body: itemData,
       });
 
-      if (response.ok) {
-        const result = await response.json();
-        setProfileData((prev) => {
-          const newData = { ...prev };
-          const item =
-            result.experience || result.education || result.skill ||
-            result.project || result.publication || result.award ||
-            result.certification || result.language || result.volunteer_experience ||
-            result.reference || result.hobby_interest || result.professional_membership ||
-            result.patent || result.course_training || result.social_media_link ||
-            result.key_achievement || result.conference || result.speaking_engagement ||
-            result.license || result;
+      setProfileData((prev) => {
+        const newData = { ...prev };
+        const item =
+          result.experience || result.education || result.skill ||
+          result.project || result.publication || result.award ||
+          result.certification || result.language || result.volunteer_experience ||
+          result.reference || result.hobby_interest || result.professional_membership ||
+          result.patent || result.course_training || result.social_media_link ||
+          result.key_achievement || result.conference || result.speaking_engagement ||
+          result.license || result;
 
-          if (existingItem) {
-            newData[type] = [...newData[type]];
-            newData[type][editingItem.index] = item;
-          } else {
-            newData[type] = [...newData[type], item];
-          }
-          return newData;
-        });
-        setEditingItem(null);
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        setError(errorData.error || "Failed to save item");
-      }
+        if (existingItem) {
+          newData[type] = [...newData[type]];
+          newData[type][editingItem.index] = item;
+        } else {
+          newData[type] = [...newData[type], item];
+        }
+        return newData;
+      });
+      setEditingItem(null);
     } catch (error) {
       console.error("Error saving item:", error);
-      setError("Network error. Please try again.");
+      setError(error.status === 0 ? "Network error. Please try again." : error.message || "Failed to save item");
     } finally {
       setSaving(false);
     }
@@ -294,20 +244,12 @@ export default function Profile() {
   const handleJoinPosition = async () => {
     if (!userData?.id) return;
     try {
-      const response = await fetch(`${getBackendUrl()}/api/users/${userData.id}/join-position`, {
-        method: "POST", headers: getAuthHeaders(), credentials: "include",
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setUserData(data.user);
-        setError(null);
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        setError(errorData.error || "Failed to join position");
-      }
+      const data = await api.post(`/api/users/${userData.id}/join-position`);
+      setUserData(data.user);
+      setError(null);
     } catch (error) {
       console.error("Error joining position:", error);
-      setError("Network error. Please try again.");
+      setError(error.status === 0 ? "Network error. Please try again." : error.message || "Failed to join position");
     }
   };
 
@@ -315,26 +257,15 @@ export default function Profile() {
     setSaving(true);
     setError(null);
     try {
-      const response = await fetch(`${getBackendUrl()}/api/auth/me`, {
-        method: "PUT",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify(personalData),
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setUserData(data.user);
-        // Refresh the shared cache so other pages show the new details at once.
-        getCurrentUser({ forceRefresh: true }).catch(() => {});
-        setEditingItem(null);
-        setError(null);
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        setError(errorData.error || "Failed to update personal information");
-      }
+      const data = await api.put("/api/auth/me", personalData);
+      setUserData(data.user);
+      // Refresh the shared cache so other pages show the new details at once.
+      getCurrentUser({ forceRefresh: true }).catch(() => {});
+      setEditingItem(null);
+      setError(null);
     } catch (error) {
       console.error("Error saving personal info:", error);
-      setError("Network error. Please try again.");
+      setError(error.status === 0 ? "Network error. Please try again." : error.message || "Failed to update personal information");
     } finally {
       setSaving(false);
     }
@@ -344,23 +275,13 @@ export default function Profile() {
     setSaving(true);
     setError(null);
     try {
-      const response = await fetch(`${getBackendUrl()}/api/profile/sections`, {
-        method: "POST",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify({ section_type: "about", section_data: aboutData }),
-      });
-      if (response.ok) {
-        setProfileData((prev) => ({ ...prev, about: aboutData }));
-        setEditingItem(null);
-        setError(null);
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        setError(errorData.error || "Failed to update about section");
-      }
+      await api.post("/api/profile/sections", { section_type: "about", section_data: aboutData });
+      setProfileData((prev) => ({ ...prev, about: aboutData }));
+      setEditingItem(null);
+      setError(null);
     } catch (error) {
       console.error("Error saving about:", error);
-      setError("Network error. Please try again.");
+      setError(error.status === 0 ? "Network error. Please try again." : error.message || "Failed to update about section");
     } finally {
       setSaving(false);
     }
@@ -378,20 +299,12 @@ export default function Profile() {
     try {
       const formData = new FormData();
       formData.append("profile_picture", file);
-      const response = await fetch(`${getBackendUrl()}/api/profile/upload-profile-picture`, {
-        method: "POST", headers: getAuthHeaders(), credentials: "include", body: formData,
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setUserData((prev) => ({ ...prev, profile_picture: data.profile_picture }));
-        setError(null);
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        setError(errorData.error || "Failed to upload profile picture");
-      }
+      const data = await api.post("/api/profile/upload-profile-picture", formData);
+      setUserData((prev) => ({ ...prev, profile_picture: data.profile_picture }));
+      setError(null);
     } catch (error) {
       console.error("Error uploading profile picture:", error);
-      setError("Network error. Please try again.");
+      setError(error.status === 0 ? "Network error. Please try again." : error.message || "Failed to upload profile picture");
     } finally {
       setUploadingProfilePicture(false);
     }
@@ -409,20 +322,12 @@ export default function Profile() {
     try {
       const formData = new FormData();
       formData.append("banner", file);
-      const response = await fetch(`${getBackendUrl()}/api/profile/upload-banner`, {
-        method: "POST", headers: getAuthHeaders(), credentials: "include", body: formData,
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setUserData((prev) => ({ ...prev, banner: data.banner }));
-        setError(null);
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        setError(errorData.error || "Failed to upload banner");
-      }
+      const data = await api.post("/api/profile/upload-banner", formData);
+      setUserData((prev) => ({ ...prev, banner: data.banner }));
+      setError(null);
     } catch (error) {
       console.error("Error uploading banner:", error);
-      setError("Network error. Please try again.");
+      setError(error.status === 0 ? "Network error. Please try again." : error.message || "Failed to upload banner");
     } finally {
       setUploadingBanner(false);
     }

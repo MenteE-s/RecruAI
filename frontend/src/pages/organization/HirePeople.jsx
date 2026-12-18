@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getBackendUrl, getUploadUrl, getAuthHeaders } from "../../utils/auth";
+import { getUploadUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { useToast } from "../../components/ui/ToastContext";
 import { FiUsers, FiSearch, FiEye, FiChevronDown, FiChevronUp, FiX, FiLoader, FiBriefcase } from "react-icons/fi";
 import EmploymentBadge, { employmentMeta } from "../../components/ui/EmploymentStatus";
@@ -41,14 +42,13 @@ export default function HirePeople() {
   const loadUsers = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/users`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) {
-        const result = await res.json();
-        const individuals = (result.data || []).filter((u) => u.role === "individual");
-        setUsers(individuals); setFilteredUsers(individuals);
-      } else { setError("Failed to load users"); showToast("Failed to load candidates", "error"); }
-    } catch { setError("Network error. Please try again."); showToast("Network error. Please try again.", "error"); }
-    finally { setLoading(false); }
+      const result = await api.get("/api/users");
+      const individuals = (result.data || []).filter((u) => u.role === "individual");
+      setUsers(individuals); setFilteredUsers(individuals);
+    } catch (err) {
+      const message = err.status === 0 ? "Network error. Please try again." : err.message || "Failed to load users";
+      setError(message); showToast(message, "error");
+    } finally { setLoading(false); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { loadUsers(); }, [loadUsers]);
@@ -73,17 +73,16 @@ export default function HirePeople() {
     lastSearchedQuery.current = searchQuery;
     setExplanations({}); setExpandedRow(null); setIsSearching(true); setSearchMode(true); setCurrentPage(page);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/recommendations/search`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", ...getAuthHeaders() }, body: JSON.stringify({ query: searchQuery, top_k: 50, page, per_page: pageSize, min_similarity: 0.15, filters: { employment_status: emp || undefined, plan: pln || undefined, ...parseExpFilter(exp) } }) });
-      if (res.ok) {
-        const data = await res.json();
-        setAiResults(data.results || []);
-        setFilteredUsers(data.results || []);
-        setSearchTotal(data.total || 0);
-        setSearchTotalPages(data.total_pages || 1);
-        setCurrentPage(data.page || page);
-      }
-      else { showToast((await res.json().catch(() => ({}))).error || "Search failed. Try again.", "error"); setSearchMode(false); setAiResults(null); }
-    } catch { showToast("Search request failed. Is the backend running?", "error"); setSearchMode(false); setAiResults(null); }
+      const data = await api.post("/api/recommendations/search", { query: searchQuery, top_k: 50, page, per_page: pageSize, min_similarity: 0.15, filters: { employment_status: emp || undefined, plan: pln || undefined, ...parseExpFilter(exp) } });
+      setAiResults(data.results || []);
+      setFilteredUsers(data.results || []);
+      setSearchTotal(data.total || 0);
+      setSearchTotalPages(data.total_pages || 1);
+      setCurrentPage(data.page || page);
+    } catch (err) {
+      showToast(err.status === 0 ? "Search request failed. Is the backend running?" : err.message || "Search failed. Try again.", "error");
+      setSearchMode(false); setAiResults(null);
+    }
     finally { setIsSearching(false); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [empStatusFilter, expFilter, planFilter]);
@@ -92,12 +91,9 @@ export default function HirePeople() {
     if (explainingUser) return;
     setExplainingUser(userId);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/recommendations/explain`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", ...getAuthHeaders() }, body: JSON.stringify({ user_id: userId, query: searchQuery }) });
-      if (res.ok) {
-        const data = await res.json();
-        setExplanations((prev) => ({ ...prev, [userId]: data }));
-      } else showToast("Failed to load AI analysis", "error");
-    } catch { showToast("Network error. Try again.", "error"); }
+      const data = await api.post("/api/recommendations/explain", { user_id: userId, query: searchQuery });
+      setExplanations((prev) => ({ ...prev, [userId]: data }));
+    } catch (err) { showToast(err.message || "Failed to load AI analysis", "error"); }
     finally { setExplainingUser(null); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -5,7 +5,7 @@ import { cvai, isLocked, messageOf, levelTone, percent } from "../../utils/cvai"
 import { canAccessFeature, denialReason } from "../../utils/entitlements";
 import { BILLING_BETA_MESSAGE, BILLING_ENABLED } from "../../utils/billing";
 import PermissionDeniedModal from "../../components/ui/PermissionDeniedModal";
-import { getAuthHeaders, getBackendUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { FiArrowRight, FiCheckCircle, FiCode, FiHelpCircle, FiTarget, FiCreditCard } from "react-icons/fi";
 
 /**
@@ -34,16 +34,13 @@ export default function CvaiOverview() {
     // Fetch the signed-in user first so per-account feature overrides (e.g.
     // career_coaching granted by an admin) are honoured before any API call.
     try {
-      const meRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-      if (meRes.ok) {
-        const me = await meRes.json();
-        const u = me?.user || null;
-        if (u && !canAccessFeature(u, "career_coaching")) {
-          setPermissionDenied(true);
-          setDeniedReason(denialReason(u, "career_coaching"));
-          setLoading(false);
-          return;
-        }
+      const me = await api.get("/api/auth/me");
+      const u = me?.user || null;
+      if (u && !canAccessFeature(u, "career_coaching")) {
+        setPermissionDenied(true);
+        setDeniedReason(denialReason(u, "career_coaching"));
+        setLoading(false);
+        return;
       }
     } catch {
       // Fall through to the normal load; the API will enforce access.

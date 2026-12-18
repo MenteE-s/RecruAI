@@ -4,7 +4,7 @@ import DashboardLayout from "../../components/layout/DashboardLayout";
 import PersonCard from "../../components/people/PersonCard";
 import ApplicantsPanel from "../../components/people/ApplicantsPanel";
 import { ClearFiltersButton } from "../../components/people/peopleMeta";
-import { getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { useToast } from "../../components/ui/ToastContext";
 import { FiUsers, FiSearch, FiX, FiArrowRight, FiStar } from "react-icons/fi";
 
@@ -44,12 +44,9 @@ export default function Candidates() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-        if (res.ok) {
-          const u = (await res.json()).user;
-          setOrganizationId(u?.organization_id || null);
-          setCurrentUserId(u?.id || null);
-        }
+        const u = (await api.get("/api/auth/me")).user;
+        setOrganizationId(u?.organization_id || null);
+        setCurrentUserId(u?.id || null);
       } catch {}
     })();
   }, []);
@@ -61,13 +58,10 @@ export default function Candidates() {
       // NB: non-reset loads the NEXT page (page+1)
       const page = reset ? 1 : pagination.page + 1;
       const params = new URLSearchParams({ page, per_page: pagination.per_page, organization_id: organizationId });
-      const res = await fetch(`${getBackendUrl()}/api/applications?${params}`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) {
-        const result = await res.json();
-        if (reset) setApplications(result.data);
-        else setApplications((prev) => [...prev, ...result.data]);
-        setPagination({ page: result.pagination.page, per_page: result.pagination.per_page, total: result.pagination.total, has_more: result.pagination.has_next });
-      }
+      const result = await api.get(`/api/applications?${params}`);
+      if (reset) setApplications(result.data);
+      else setApplications((prev) => [...prev, ...result.data]);
+      setPagination({ page: result.pagination.page, per_page: result.pagination.per_page, total: result.pagination.total, has_more: result.pagination.has_next });
     } catch { showToast("Error fetching applications", "error"); }
     finally { if (reset) setLoading(false); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -80,14 +74,11 @@ export default function Candidates() {
     if (page === 1) setDirectoryLoading(true);
     else setDirectoryLoadingMore(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/users?page=${page}&per_page=24`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) {
-        const result = await res.json();
-        const individuals = (result.data || []).filter((u) => u.role === "individual");
-        setDirectory((prev) => (page === 1 ? individuals : [...prev, ...individuals]));
-        setDirectoryHasMore(result.pagination?.has_next ?? false);
-        setDirectoryPage(page);
-      }
+      const result = await api.get(`/api/users?page=${page}&per_page=24`);
+      const individuals = (result.data || []).filter((u) => u.role === "individual");
+      setDirectory((prev) => (page === 1 ? individuals : [...prev, ...individuals]));
+      setDirectoryHasMore(result.pagination?.has_next ?? false);
+      setDirectoryPage(page);
     } catch {}
     finally { setDirectoryLoading(false); setDirectoryLoadingMore(false); }
   }, []);
@@ -98,11 +89,8 @@ export default function Candidates() {
     if (!currentUserId) return;
     setStarredLoading(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/users/${currentUserId}/favorites?per_page=100`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) {
-        const data = await res.json();
-        setStarredUsers(Array.isArray(data) ? data : data.data || []);
-      }
+      const data = await api.get(`/api/users/${currentUserId}/favorites?per_page=100`);
+      setStarredUsers(Array.isArray(data) ? data : data.data || []);
     } catch { showToast("Error fetching starred candidates", "error"); }
     finally { setStarredLoading(false); }
   }, [currentUserId, showToast]);
@@ -114,12 +102,9 @@ export default function Candidates() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`${getBackendUrl()}/api/interviews`, { credentials: "include", headers: getAuthHeaders() });
-        if (!cancelled && res.ok) {
-          const data = await res.json();
-          const list = Array.isArray(data) ? data : data.data || [];
-          setInterviews(list.filter((iv) => iv.status !== "cancelled"));
-        }
+        const data = await api.get("/api/interviews");
+        const list = Array.isArray(data) ? data : data.data || [];
+        if (!cancelled) setInterviews(list.filter((iv) => iv.status !== "cancelled"));
       } catch {}
     })();
     return () => { cancelled = true; };
@@ -137,9 +122,7 @@ export default function Candidates() {
     if (!currentUserId) return;
     setStarredUsers((prev) => prev.filter((u) => u.id !== targetUserId));
     try {
-      const res = await fetch(`${getBackendUrl()}/api/users/${currentUserId}/toggle-favorite/${targetUserId}`, { method: "POST", credentials: "include", headers: getAuthHeaders() });
-      if (!res.ok) throw new Error();
-      const data = await res.json();
+      const data = await api.post(`/api/users/${currentUserId}/toggle-favorite/${targetUserId}`);
       if (data.favorited) fetchStarred();
       else showToast({ message: "Removed from starred", type: "success" });
     } catch {
@@ -150,18 +133,16 @@ export default function Candidates() {
 
   const updateApplicationStatus = useCallback(async (appId, status) => {
     try {
-      const res = await fetch(`${getBackendUrl()}/api/applications/${appId}`, { method: "PUT", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify({ status }) });
-      if (res.ok) {
-        setApplications((prev) => prev.map((a) => (a.id === appId ? { ...a, status } : a)));
-        showToast({ message: `Application ${status}`, type: "success" });
-      } else showToast({ message: "Failed to update application status", type: "error" });
+      await api.put(`/api/applications/${appId}`, { status });
+      setApplications((prev) => prev.map((a) => (a.id === appId ? { ...a, status } : a)));
+      showToast({ message: `Application ${status}`, type: "success" });
     } catch { showToast({ message: "Failed to update application status", type: "error" }); }
   }, [showToast]);
 
   const fetchCandidateProfile = useCallback(async (userId) => {
     try {
-      const res = await fetch(`${getBackendUrl()}/api/users/${userId}/full-profile`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) { setCandidateProfile(await res.json()); setShowCandidateProfile(true); } else showToast({ message: "Failed to load candidate profile", type: "error" });
+      setCandidateProfile(await api.get(`/api/users/${userId}/full-profile`));
+      setShowCandidateProfile(true);
     } catch { showToast({ message: "Failed to load candidate profile", type: "error" }); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -171,19 +152,17 @@ export default function Candidates() {
     if (!selectedApplication) return;
     try {
       const payload = { title: interviewForm.title, description: interviewForm.description, scheduled_at: new Date(interviewForm.scheduled_at).toISOString(), duration_minutes: interviewForm.duration_minutes, user_id: selectedApplication.user_id, organization_id: organizationId, post_id: selectedApplication.post_id, interview_type: interviewForm.interview_type, interviewers: interviewForm.interviewers ? interviewForm.interviewers.split(",").map((i) => i.trim()) : [] };
-      const res = await fetch(`${getBackendUrl()}/api/interviews`, { method: "POST", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify(payload) });
-      if (res.ok) {
-        showToast({ message: "Interview scheduled successfully!", type: "success" });
-        // DB already flipped pipeline_stage server-side — mirror locally
-        setApplications((prev) => prev.map((a) => (
-          a.user_id === selectedApplication.user_id && a.post_id === selectedApplication.post_id
-            ? { ...a, pipeline_stage: "interview_scheduled" }
-            : a
-        )));
-        setScheduledKeys((prev) => new Set(prev).add(`${selectedApplication.user_id}:${selectedApplication.post_id}`));
-        setShowScheduleInterview(false);
-        resetInterviewForm();
-      } else showToast({ message: "Failed to schedule interview", type: "error" });
+      await api.post("/api/interviews", payload);
+      showToast({ message: "Interview scheduled successfully!", type: "success" });
+      // DB already flipped pipeline_stage server-side - mirror locally
+      setApplications((prev) => prev.map((a) => (
+        a.user_id === selectedApplication.user_id && a.post_id === selectedApplication.post_id
+          ? { ...a, pipeline_stage: "interview_scheduled" }
+          : a
+      )));
+      setScheduledKeys((prev) => new Set(prev).add(`${selectedApplication.user_id}:${selectedApplication.post_id}`));
+      setShowScheduleInterview(false);
+      resetInterviewForm();
     } catch { showToast({ message: "Failed to schedule interview", type: "error" }); }
   };
   const resetInterviewForm = () => setInterviewForm({ title: "", description: "", scheduled_at: "", duration_minutes: 60, interview_type: "text", interviewers: "" });
@@ -191,11 +170,9 @@ export default function Candidates() {
   const toggleOnboardingStatus = async (applicationId, currentlyOnboarded) => {
     try {
       const endpoint = currentlyOnboarded ? `/api/applications/${applicationId}/offboard` : `/api/applications/${applicationId}/onboard`;
-      const res = await fetch(`${getBackendUrl()}${endpoint}`, { method: "POST", credentials: "include", headers: getAuthHeaders({ "Content-Type": "application/json" }) });
-      if (res.ok) {
-        setApplications((prev) => prev.map((app) => (app.id === applicationId ? { ...app, onboarded: !currentlyOnboarded, pipeline_stage: !currentlyOnboarded ? "hired" : app.pipeline_stage } : app)));
-        showToast(`Candidate ${!currentlyOnboarded ? "marked as onboarded" : "marked as not onboarded"}`, "success");
-      } else throw new Error("Failed to update onboarding status");
+      await api.post(endpoint);
+      setApplications((prev) => prev.map((app) => (app.id === applicationId ? { ...app, onboarded: !currentlyOnboarded, pipeline_stage: !currentlyOnboarded ? "hired" : app.pipeline_stage } : app)));
+      showToast(`Candidate ${!currentlyOnboarded ? "marked as onboarded" : "marked as not onboarded"}`, "success");
     } catch { showToast("Error updating onboarding status", "error"); }
   };
 

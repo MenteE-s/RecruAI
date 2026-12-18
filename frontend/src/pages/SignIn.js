@@ -10,7 +10,7 @@ import {
   FiUsers,
 } from "react-icons/fi";
 import { useToast } from "../components/ui/ToastContext";
-import { getBackendUrl, getSafeNextPath, setAuthSession } from "../utils/auth";
+import { getSafeNextPath, setAuthSession } from "../utils/auth";
 import { api } from "../utils/apiClient";
 import OtpVerify from "../components/auth/OtpVerify";
 import GoogleSignInButton from "../components/auth/GoogleSignInButton";
@@ -72,50 +72,15 @@ export default function SignIn() {
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        // do not send client-side role — server determines role from the user record
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
-      if (res.ok && data.mfa_required) {
+      // Do not send a client-side role - the server determines it.
+      const data = await api.post("/api/auth/login", { email, password });
+      if (data.mfa_required) {
         // Password was correct, but no session exists until the second factor.
         setMfaChallenge(data.challenge_token);
-        setLoading(false);
-        return;
-      }
-      if (!res.ok) {
-        // Unverified account: move to the OTP step (a fresh code was sent).
-        if (res.status === 403 && data.code === "email_not_verified") {
-          setOtpEmail(data.email || email);
-          showToast({
-            message: data.code_resent
-              ? "Account not verified — we sent you a fresh code"
-              : "Account not verified — enter your code or resend it",
-            type: "warning",
-            position: "side",
-            duration: 4000,
-          });
-          setLoading(false);
-          return;
-        }
-        const msg = data.error || "Sign in failed";
-        setError(msg);
-        // show side toast for errors
-        showToast({
-          message: msg,
-          type: "error",
-          position: "side",
-          duration: 3500,
-        });
-        setLoading(false);
         return;
       }
       // Keep the access token in memory only; the refresh cookie is HttpOnly.
       setAuthSession(data.access_token, data.user);
-      // show success toast
       showToast({
         message: "Signed in",
         type: "success",
@@ -138,7 +103,28 @@ export default function SignIn() {
         }, 600);
       }
     } catch (err) {
-      setError("Network error");
+      // Unverified account: move to the OTP step (a fresh code was sent).
+      if (err.status === 403 && err.code === "email_not_verified") {
+        const payload = err.payload || {};
+        setOtpEmail(payload.email || email);
+        showToast({
+          message: payload.code_resent
+            ? "Account not verified — we sent you a fresh code"
+            : "Account not verified — enter your code or resend it",
+          type: "warning",
+          position: "side",
+          duration: 4000,
+        });
+        return;
+      }
+      const msg = err.status === 0 ? "Network error" : err.message || "Sign in failed";
+      setError(msg);
+      showToast({
+        message: msg,
+        type: "error",
+        position: "side",
+        duration: 3500,
+      });
     } finally {
       setLoading(false);
     }

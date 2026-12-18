@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { parseUTC } from "../../utils/timezone";
 import DualTime from "../../components/ui/DualTime";
 import {
@@ -33,17 +33,15 @@ export default function UpcomingInterviews() {
   useEffect(() => {
     const fetchUpcomingInterviews = async () => {
       try {
-        const response = await fetch(`${getBackendUrl()}/api/interviews/upcoming`, {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        });
-        if (response.ok) {
-          const data = await response.json();
-          setInterviews(data.interviews || []);
-        } else setError("Failed to load upcoming interviews");
+        const data = await api.get("/api/interviews/upcoming");
+        setInterviews(data.interviews || []);
       } catch (err) {
         console.error("Error fetching interviews:", err);
-        setError("Network error. Please try again.");
+        setError(
+          err.status === 0
+            ? "Network error. Please try again."
+            : err.message || "Failed to load upcoming interviews"
+        );
       } finally {
         setLoading(false);
       }

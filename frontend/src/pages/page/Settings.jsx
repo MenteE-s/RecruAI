@@ -6,7 +6,8 @@
 import { useEffect, useState } from "react";
 import PageManagerLayout from "../../components/page/PageManagerLayout";
 import TimezoneSelector from "../../components/ui/TimezoneSelector";
-import { getCurrentUser, getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { getCurrentUser } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { FiClock, FiAward, FiCheckCircle, FiXCircle, FiAlertTriangle } from "react-icons/fi";
 
 export default function PageSettings() {
@@ -19,12 +20,8 @@ export default function PageSettings() {
       try {
         const user = await getCurrentUser();
         if (!user?.organization_id) { setError("You don't have a company page yet."); return; }
-        const res = await fetch(`${getBackendUrl()}/api/organizations/${user.organization_id}`, {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        });
-        if (!res.ok) throw new Error("Could not load your page");
-        if (!cancelled) setOrg(await res.json());
+        const orgData = await api.get(`/api/organizations/${user.organization_id}`);
+        if (!cancelled) setOrg(orgData);
       } catch (err) {
         if (!cancelled) setError(err.message || "Could not load your page.");
       }
