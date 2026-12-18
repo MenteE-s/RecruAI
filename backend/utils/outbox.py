@@ -110,6 +110,19 @@ def enqueue_kafka_event(
     return enqueue_event(TYPE_KAFKA_EMIT, payload, **kwargs)
 
 
+# The only extra fields a queued notification may carry. Anything else (an
+# internal note, a candidate's email, a debug blob) must not end up durably in
+# the outbox payload and then in the recipient's notification row.
+NOTIFICATION_PAYLOAD_FIELDS = frozenset({
+    "related_user_id",
+    "related_organization_id",
+    "related_interview_id",
+    "related_application_id",
+    "related_post_id",
+    "related_mentorship_plan_id",
+})
+
+
 def enqueue_notification(
     user_id: int,
     notification_type: str,
@@ -117,13 +130,18 @@ def enqueue_notification(
     message: str,
     **kwargs,
 ) -> OutboxEvent:
-    """Queue an in-app notification insert (extra kwargs become columns)."""
+    """Queue an in-app notification insert (allowlisted extra columns)."""
+    unexpected = set(kwargs) - NOTIFICATION_PAYLOAD_FIELDS
+    if unexpected:
+        raise ValueError(
+            f"unsupported notification payload fields: {sorted(unexpected)}"
+        )
     payload = {
         "user_id": user_id,
         "notification_type": notification_type,
         "title": title,
         "message": message,
-        "extra": dict(kwargs),
+        "extra": {key: value for key, value in kwargs.items() if value is not None},
     }
     # kwargs are notification columns, not outbox scheduling options. Passing
     # them through to enqueue_event() raised TypeError before the row was ever

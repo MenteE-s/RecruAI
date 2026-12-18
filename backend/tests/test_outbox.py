@@ -166,6 +166,27 @@ def test_notification_create_dispatch(app, make_user):
     assert created[0].title == "Hello"
 
 
+def test_notification_payload_is_allowlisted(app):
+    """AP4: notes/PII cannot ride along in the durable outbox payload."""
+    from backend.utils import outbox as outbox_module
+    from backend.utils.outbox import NOTIFICATION_PAYLOAD_FIELDS
+
+    with pytest.raises(ValueError):
+        outbox_module.enqueue_notification(
+            1, "referral_signup", "Hi", "There", internal_note="do not leak"
+        )
+
+    event = outbox_module.enqueue_notification(
+        1, "referral_signup", "Hi", "There", related_post_id=5
+    )
+
+    assert set(event.payload) == {
+        "user_id", "notification_type", "title", "message", "extra",
+    }
+    assert event.payload["extra"] == {"related_post_id": 5}
+    assert "related_post_id" in NOTIFICATION_PAYLOAD_FIELDS
+
+
 def test_forgot_password_queues_instead_of_sending(monkeypatch, client, make_user):
     from backend.api.auth import password_reset as password_reset_module
 

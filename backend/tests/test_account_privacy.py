@@ -14,14 +14,17 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from backend.config import Config
 from backend.extensions import db
 from backend.models import (
     AccountDeletion,
+    AgentEmbedding,
     Interview,
     InterviewDecisionHistory,
     MentorshipPlan,
     MentorshipStep,
     Notification,
+    PracticeAIAgent,
     RefreshToken,
     Skill,
     User,
@@ -171,6 +174,23 @@ def test_hard_purge_removes_owned_rows_and_keeps_the_audit(
 ):
     user = make_user(email="purge-me@example.com")
     user_id = user.id
+    agent = PracticeAIAgent(
+        user_id=user_id,
+        name="Practice interviewer",
+        industry="General",
+        system_prompt="Be helpful.",
+    )
+    db.session.add(agent)
+    db.session.flush()
+    agent_id = agent.id
+    db.session.add(
+        AgentEmbedding(
+            agent_id=str(agent_id),
+            agent_content="Practice interviewer",
+            agent_name="Practice interviewer",
+            embedding=[0.0] * Config().EMBEDDING_DIMENSIONS,
+        )
+    )
     db.session.add_all([
         Skill(user_id=user_id, name="Python"),
         Notification(
@@ -203,6 +223,8 @@ def test_hard_purge_removes_owned_rows_and_keeps_the_audit(
     assert Notification.query.filter_by(user_id=user_id).count() == 0
     assert Interview.query.filter_by(user_id=user_id).count() == 0
     assert RefreshToken.query.filter_by(user_id=user_id).count() == 0
+    assert PracticeAIAgent.query.filter_by(user_id=user_id).count() == 0
+    assert AgentEmbedding.query.filter_by(agent_id=str(agent_id)).count() == 0
 
     audit = AccountDeletion.query.filter_by(user_id=user_id).one()
     assert audit.status == "purged"

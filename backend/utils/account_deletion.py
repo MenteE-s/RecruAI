@@ -363,18 +363,16 @@ def purge_account(user_id: int, force: bool = False, now=None, reason: str = "sc
         row[0]
         for row in db.session.query(Application.id).filter(Application.user_id == user.id).all()
     ]
-    plan_ids = [
-        row[0]
-        for row in db.session.execute(
-            text("SELECT id FROM mentorship_plans WHERE user_id = :uid"), {"uid": user.id}
-        ).scalars().all()
-    ]
-    shareable_ids = [
-        row[0]
-        for row in db.session.execute(
-            text("SELECT id FROM shareable_profiles WHERE user_id = :uid"), {"uid": user.id}
-        ).scalars().all()
-    ]
+    # scalars() already yields the id values; do not index them again.
+    plan_ids = db.session.execute(
+        text("SELECT id FROM mentorship_plans WHERE user_id = :uid"), {"uid": user.id}
+    ).scalars().all()
+    shareable_ids = db.session.execute(
+        text("SELECT id FROM shareable_profiles WHERE user_id = :uid"), {"uid": user.id}
+    ).scalars().all()
+    practice_agent_ids = db.session.execute(
+        text("SELECT id FROM practice_ai_agents WHERE user_id = :uid"), {"uid": user.id}
+    ).scalars().all()
 
     # Files first: if the DB transaction fails, a retry can still find the
     # references and delete the remaining files.
@@ -518,6 +516,13 @@ def purge_account(user_id: int, force: bool = False, now=None, reason: str = "sc
             "user_id = :uid_text",
             {"uid_text": str(user.id)},
         )
+        # Agent embeddings are text-keyed too. The agents themselves are
+        # deleted above, so their derived vectors must not outlive them.
+        clause, params = _in_clause(
+            "agent_id", [str(agent_id) for agent_id in practice_agent_ids], "agent"
+        )
+        if clause != "FALSE":
+            _delete_sql("recommendation_agent_embeddings", clause, params)
 
         # Finally the account row itself. Raw DELETE avoids the ORM trying to
         # cascade over collections we have already removed.
