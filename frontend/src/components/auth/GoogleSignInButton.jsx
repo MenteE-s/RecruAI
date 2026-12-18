@@ -127,6 +127,10 @@ export default function GoogleSignInButton({
         className={`mt-4 flex justify-center ${busy ? "pointer-events-none opacity-60" : ""}`}
         aria-busy={busy}
       />
+      <p className="mt-2 text-center text-[11px] leading-relaxed text-gray-400">
+        By continuing with Google, RecruAI receives your Google account&apos;s
+        name, email address and profile picture.
+      </p>
     </div>
   );
 }
