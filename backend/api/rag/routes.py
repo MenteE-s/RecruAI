@@ -8,11 +8,14 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy.orm import sessionmaker
 
 from ...extensions import db
+from ...models import User
+from ...utils.org_permissions import TEAM_MANAGE, get_permitted_org_ids
 from ...rag.tools.supervisor import RAGSupervisor
 from ...rag.tools.ingestor import IngestorTool
 from ...rag.tools.embedder import EmbedderTool
 from ...rag.tools.retriever import RetrieverTool
 from ...rag.tools.generator import GeneratorTool
+from ...utils.ai_budget import AIBudgetError
 from ...utils.kafka_service import kafka_service
 
 
@@ -47,11 +50,20 @@ def query_rag():
 
         query = data['query']
         user_context = data.get('user_context', {})
-        filters = data.get('filters', {})
+        raw_filters = data.get('filters', {}) or {}
 
         # Add current user to context
         current_user_id = get_jwt_identity()
+        user = db.session.get(User, int(current_user_id)) if current_user_id else None
         user_context['user_id'] = current_user_id
+        user_context['actor'] = user
+
+        # Security: never trust client tenant filters — derive server-side.
+        # Only source_type allowlist is accepted from the client.
+        allowed_sources = {"job", "profile", "resume", "post", "document"}
+        filters = {"user_id": current_user_id}
+        if isinstance(raw_filters.get("source_type"), str) and raw_filters["source_type"] in allowed_sources:
+            filters["source_type"] = raw_filters["source_type"]
 
         # Execute RAG query workflow
         result = supervisor.orchestrate_workflow(
@@ -80,7 +92,7 @@ def query_rag():
                 ai_service = get_ai_service()
 
                 system_prompt = "You are a helpful AI assistant for recruitment and career guidance. Provide accurate, helpful responses based on your knowledge."
-                ai_response = ai_service.generate_response(system_prompt, query)
+                ai_response = ai_service.generate_response(system_prompt, query, user=user)
 
                 return jsonify({
                     'success': True,
@@ -107,6 +119,8 @@ def query_rag():
             'processing_time': result.get('performance', {}).get('total_time', 0)
         })
 
+    except AIBudgetError:
+        raise
     except Exception as e:
         logger.error(f"RAG query error: {e}")
         return jsonify({'error': str(e)}), 500
@@ -128,7 +142,9 @@ def agentic_query_rag():
 
         # Add current user to context
         current_user_id = get_jwt_identity()
+        user = db.session.get(User, int(current_user_id)) if current_user_id else None
         user_context['user_id'] = current_user_id
+        user_context['actor'] = user
 
         # Import agentic supervisor
         from ...rag.tools.agentic_supervisor import AgenticRAGSupervisor
@@ -163,7 +179,7 @@ def agentic_query_rag():
                 ai_service = get_ai_service()
 
                 system_prompt = "You are a helpful AI assistant for recruitment and career guidance. Provide accurate, helpful responses based on your knowledge."
-                ai_response = ai_service.generate_response(system_prompt, query)
+                ai_response = ai_service.generate_response(system_prompt, query, user=user)
 
                 return jsonify({
                     'success': True,
@@ -197,6 +213,8 @@ def agentic_query_rag():
             'generation_time': result.get('performance', {}).get('generation_time', 0)
         })
 
+    except AIBudgetError:
+        raise
     except Exception as e:
         logger.error(f"Agentic RAG query error: {e}")
         return jsonify({'error': str(e)}), 500
@@ -212,6 +230,10 @@ def ingest_text():
             return jsonify({'error': 'Content is required'}), 400
 
         content = data['content']
+        if not isinstance(content, str) or not content.strip():
+            return jsonify({'error': 'Content must be a non-empty string'}), 400
+        if len(content) > 200000:
+            return jsonify({'error': 'Content too large (max 200k characters)'}), 400
         metadata = data.get('metadata', {})
         chunking_strategy = data.get('chunking_strategy', 'semantic')
 
@@ -253,6 +275,8 @@ def ingest_text():
             'content_length': len(content)
         })
 
+    except AIBudgetError:
+        raise
     except Exception as e:
         logger.error(f"Text ingestion error: {e}")
         return jsonify({'error': str(e)}), 500
@@ -273,7 +297,9 @@ def ingest_file():
         # Save file temporarily (would need proper file handling)
         # For now, just process as text if it's a text file
         if file.filename.endswith(('.txt', '.md')):
-            content = file.read().decode('utf-8')
+            content = file.read(2 * 1024 * 1024 + 1).decode('utf-8', errors='replace')
+            if len(content) > 2 * 1024 * 1024:
+                return jsonify({'error': 'File too large (max 2MB)'}), 400
 
             metadata = {
                 'filename': file.filename,
@@ -293,6 +319,8 @@ def ingest_file():
         else:
             return jsonify({'error': 'Unsupported file type'}), 400
 
+    except AIBudgetError:
+        raise
     except Exception as e:
         logger.error(f"File ingestion error: {e}")
         return jsonify({'error': str(e)}), 500
@@ -319,6 +347,8 @@ def get_stats():
             'generator': generator_stats
         })
 
+    except AIBudgetError:
+        raise
     except Exception as e:
         logger.error(f"Stats retrieval error: {e}")
         return jsonify({'error': str(e)}), 500
@@ -345,6 +375,8 @@ def health_check():
             'timestamp': '2024-01-01T00:00:00Z'  # Would use datetime.utcnow()
         })
 
+    except AIBudgetError:
+        raise
     except Exception as e:
         logger.error(f"Health check error: {e}")
         return jsonify({
@@ -356,11 +388,22 @@ def health_check():
 @rag_bp.route('/clear-cache', methods=['POST'])
 @jwt_required()
 def clear_cache():
-    """Clear embedding cache"""
+    """Clear embedding cache (organization accounts only — global effect)."""
     try:
+        try:
+            me = db.session.get(User, int(get_jwt_identity()))
+        except (TypeError, ValueError):
+            me = None
+        if not me:
+            return jsonify({'error': 'User not found'}), 404
+        if not get_permitted_org_ids(me, TEAM_MANAGE):
+            return jsonify({"error": "Forbidden: organization admin required"}), 403
+            return jsonify({'error': 'Forbidden: organization account required'}), 403
         embedder.clear_cache()
         return jsonify({'success': True, 'message': 'Cache cleared'})
 
+    except AIBudgetError:
+        raise
     except Exception as e:
         logger.error(f"Cache clear error: {e}")
         return jsonify({'error': str(e)}), 500
@@ -382,6 +425,8 @@ def estimate_cost():
             'cost_estimate': cost_estimate
         })
 
+    except AIBudgetError:
+        raise
     except Exception as e:
         logger.error(f"Cost estimation error: {e}")
         return jsonify({'error': str(e)}), 500

@@ -1,0 +1,14 @@
+# Gitleaks configuration.
+#
+# Extends the built-in rule set; only adds allowlists for places that
+# intentionally contain fake credentials.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test fixtures, docs and env templates use obviously fake values"
+paths = [
+  '''backend/tests/.*''',
+  '''frontend/src/__tests__/.*''',
+  '''.*\.env\..*\.example''',
+]

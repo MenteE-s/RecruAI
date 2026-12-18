@@ -1,6 +1,23 @@
 
 from backend.extensions import db
+from backend.utils.timezone_utils import utc_iso
 from datetime import datetime, timezone
+
+
+def _signed_recording_url(path):
+    """Recordings are private: expose only a short-lived signed URL.
+
+    The raw path stays in the DB; playback links are minted per response so
+    they expire. Outside an app context return None rather than the raw path.
+    """
+    if not path:
+        return None
+    try:
+        from backend.utils.uploads import signed_file_url
+
+        return signed_file_url(path)
+    except Exception:
+        return None
 
 
 class Interview(db.Model):
@@ -48,6 +65,9 @@ class Interview(db.Model):
     # Interviewers (JSON array of user IDs or names)
     interviewers = db.Column(db.Text, nullable=True)
 
+    # Self-hosted video (LiveKit): playback URL of the recorded call
+    recording_url = db.Column(db.String(500), nullable=True)
+
     # AI Interview Agent (optional - for AI-powered interviews)
     ai_agent_id = db.Column(db.Integer, db.ForeignKey("ai_interview_agents.id"), nullable=True)
     ai_agent = db.relationship("AIInterviewAgent", backref="interviews")
@@ -62,6 +82,15 @@ class Interview(db.Model):
     user = db.relationship("User", back_populates="interviews")
     organization = db.relationship("Organization", backref="interviews")
     post = db.relationship("Post", backref="interviews")
+
+    __table_args__ = (
+        # The expiry worker filters status and orders by scheduled_at.
+        db.Index(
+            "ix_interviews_status_scheduled_at",
+            "status",
+            "scheduled_at",
+        ),
+    )
 
     def __repr__(self):
         return f"<Interview {self.title}>"
@@ -122,21 +151,25 @@ class Interview(db.Model):
             "ai_agent": self.ai_agent.to_dict() if self.ai_agent else None,
             "practice_ai_agent_id": self.practice_ai_agent_id,
             "practice_ai_agent": self.practice_ai_agent.to_dict() if self.practice_ai_agent else None,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+            "created_at": utc_iso(self.created_at),
+            "updated_at": utc_iso(self.updated_at),
             # Multi-round fields
             "current_round": self.current_round,
             "max_rounds": self.max_rounds,
             "round_status": self.round_status,
             "final_decision": self.final_decision,
-            "completed_at": self.completed_at.isoformat() if self.completed_at else None,
+            "completed_at": utc_iso(self.completed_at),
             "decision_history": [dh.to_dict() for dh in self.decision_history] if self.decision_history else [],
             "analysis_data": self.analysis_data,
             "strengths": self._get_json_list(self.strengths),
             "improvements": self._get_json_list(self.improvements),
             "organization": self.organization.name if self.organization else None,
+            "organization_timezone": (self.organization.timezone or "UTC") if self.organization else "UTC",
+            "recording_url": _signed_recording_url(self.recording_url),
             "post_title": self.post.title if self.post else None,
             "user_name": self.user.name if self.user else None,
+            "user_profile_picture": self.user.profile_picture if self.user else None,
+            "candidate_timezone": (self.user.timezone or "UTC") if self.user else "UTC",
             # "analysis": self.analysis.to_dict() if self.analysis else None,  # Temporarily disabled
             "analysis": None,
         }

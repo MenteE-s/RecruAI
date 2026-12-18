@@ -1,14 +1,10 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import OrganizationNavbar from "../../components/layout/OrganizationNavbar";
 import Card from "../../components/ui/Card";
-import {
-  getSidebarItems,
-  getUploadUrl,
-  getBackendUrl,
-  getAuthHeaders,
-} from "../../utils/auth";
+import { getUploadUrl, orgPath } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiSearch,
   FiBriefcase,
@@ -20,11 +16,6 @@ import {
 
 export default function BrowseOrganizations() {
   const navigate = useNavigate();
-  const role =
-    typeof window !== "undefined" ? localStorage.getItem("authRole") : null;
-  const plan =
-    typeof window !== "undefined" ? localStorage.getItem("authPlan") : null;
-  const sidebarItems = getSidebarItems(role, plan);
 
   const [organizations, setOrganizations] = useState([]);
   const [filteredOrganizations, setFilteredOrganizations] = useState([]);
@@ -38,21 +29,16 @@ export default function BrowseOrganizations() {
     setError(null);
 
     try {
-      const response = await fetch(`${getBackendUrl()}/api/organizations`, {
-        credentials: "include",
-        headers: getAuthHeaders(),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        setOrganizations(data);
-        setFilteredOrganizations(data);
-      } else {
-        setError("Failed to load organizations");
-      }
+      const data = await api.get("/api/organizations");
+      setOrganizations(data);
+      setFilteredOrganizations(data);
     } catch (err) {
       console.error("Error loading organizations:", err);
-      setError("Network error. Please try again.");
+      setError(
+        err.status === 0
+          ? "Network error. Please try again."
+          : err.message || "Failed to load organizations"
+      );
     } finally {
       setLoading(false);
     }
@@ -81,9 +67,7 @@ export default function BrowseOrganizations() {
   if (loading) {
     return (
       <DashboardLayout
-        NavbarComponent={OrganizationNavbar}
-        sidebarItems={sidebarItems}
-      >
+        NavbarComponent={OrganizationNavbar}>
         <div className="flex justify-center items-center py-12">
           <div className="animate-pulse">
             <div className="text-gray-500 mb-4">Loading organizations...</div>
@@ -97,9 +81,7 @@ export default function BrowseOrganizations() {
 
   return (
     <DashboardLayout
-      NavbarComponent={OrganizationNavbar}
-      sidebarItems={sidebarItems}
-    >
+      NavbarComponent={OrganizationNavbar}>
       {/* Error Message */}
       {error && (
         <div className="mb-6 p-4 bg-red-100 border border-red-400 text-red-700 rounded-lg">
@@ -168,11 +150,13 @@ export default function BrowseOrganizations() {
                   <div className="flex items-center">
                     <div className="flex-shrink-0 h-12 w-12">
                       {org.profile_image ? (
-                        <img
-                          src={getUploadUrl(org.profile_image)}
-                          alt={`${org.name} profile`}
-                          className="h-12 w-12 rounded-lg object-cover border-2 border-gray-200"
-                        />
+                        <Link to={orgPath(org)} className="h-12 w-12 block">
+                          <img
+                            src={getUploadUrl(org.profile_image)}
+                            alt={`${org.name} profile`}
+                            className="h-12 w-12 rounded-lg object-cover border-2 border-gray-200 hover:border-blue-300 transition-colors"
+                          />
+                        </Link>
                       ) : (
                         <div className="h-12 w-12 rounded-lg bg-green-700 flex items-center justify-center">
                           <FiBriefcase size={20} className="text-white" />
@@ -224,14 +208,21 @@ export default function BrowseOrganizations() {
                   )}
                 </div>
 
-                <div className="flex justify-end">
+                <div className="flex gap-2">
                   <button
-                    onClick={() => navigate(`/organization/profile/${org.id}`)}
-                    className="inline-flex items-center px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+                    onClick={() => navigate(orgPath(org))}
+                    className="inline-flex items-center px-3 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
                   >
-                    <FiEye className="mr-2" size={16} />
-                    View Profile
+                    <FiEye className="mr-1.5" size={14} />
+                    Profile
                   </button>
+                  <a
+                    href="/feed"
+                    className="inline-flex items-center px-3 py-2 bg-gray-900 text-white text-sm font-medium rounded-lg hover:bg-black focus:ring-2 focus:ring-gray-900 focus:ring-offset-2 transition-colors"
+                  >
+                    <FiBriefcase className="mr-1.5" size={14} />
+                    Openings
+                  </a>
                 </div>
               </div>
             </Card>

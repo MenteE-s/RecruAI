@@ -1,15 +1,25 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getSidebarItems, getBackendUrl, getUploadUrl, getAuthHeaders } from "../../utils/auth";
-import { FiMail, FiBriefcase, FiAward, FiBook, FiCode, FiFolder, FiFileText, FiHeart, FiGlobe, FiStar, FiMic, FiShield, FiArrowLeft, FiMapPin, FiCalendar, FiUsers } from "react-icons/fi";
+import { getUploadUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
+import { FiMail, FiBriefcase, FiAward, FiBook, FiCode, FiFolder, FiFileText, FiHeart, FiGlobe, FiStar, FiArrowLeft, FiMapPin, FiCalendar, FiEdit2, FiCheckCircle } from "react-icons/fi";
+import EmploymentBadge, { employmentMeta } from "../../components/ui/EmploymentStatus";
+
+// Proficiency bars, keyed lowercase. Backend levels are canonical Title-Case
+// from the skill taxonomy, so the lookup normalizes rather than comparing
+// against lowercase literals (which is what this used to do, and why a
+// normalized "Expert" rendered as an empty grey bar).
+const LEVEL_BAR_CLASS = {
+  expert: "bg-green-600 w-full",
+  advanced: "bg-blue-600 w-4/5",
+  intermediate: "bg-amber-500 w-3/5",
+  beginner: "bg-gray-400 w-2/5",
+};
 
 export default function UserProfile() {
   const { userId } = useParams();
   const navigate = useNavigate();
-  const role = typeof window !== "undefined" ? localStorage.getItem("authRole") : null;
-  const plan = typeof window !== "undefined" ? localStorage.getItem("authPlan") : null;
-  const sidebarItems = getSidebarItems(role, plan);
   const [profileData, setProfileData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -19,23 +29,21 @@ export default function UserProfile() {
   const fetchProfileData = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await fetch(`${getBackendUrl()}/api/profile/user/${userId}`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) setProfileData(await res.json());
-      else setError((await res.json().catch(() => ({}))).error || "Failed to load profile");
-    } catch { setError("Network error"); }
-    finally { setLoading(false); }
+      setProfileData(await api.get(`/api/profile/user/${userId}`));
+    } catch (err) {
+      setError(err.status === 0 ? "Network error" : err.message || "Failed to load profile");
+    } finally { setLoading(false); }
   }, [userId]);
   const fetchCurrentUser = useCallback(async () => {
     try {
-      const res = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) setCurrentUser((await res.json()).user);
+      setCurrentUser((await api.get("/api/auth/me")).user);
     } catch {}
   }, []);
   const checkIfLiked = useCallback(async () => {
     if (!currentUser || !userId) return;
     try {
-      const res = await fetch(`${getBackendUrl()}/api/users/${currentUser.id}/is-favorite/${userId}`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok && (await res.json()).favorited) setLikedProfiles((prev) => new Set(prev).add(userId));
+      const data = await api.get(`/api/users/${currentUser.id}/is-favorite/${userId}`);
+      if (data.favorited) setLikedProfiles((prev) => new Set(prev).add(userId));
     } catch {}
   }, [currentUser, userId]);
   useEffect(() => { fetchProfileData(); fetchCurrentUser(); }, [fetchProfileData, fetchCurrentUser]);
@@ -43,14 +51,17 @@ export default function UserProfile() {
 
   const toggleLike = async (targetUserId) => {
     if (!currentUser) return;
+    // Normalize: URL params are strings, API ids are numbers — the Set must
+    // use one type or has()/delete() silently miss (stale heart until refresh).
+    const key = String(targetUserId);
+    const wasLiked = likedProfiles.has(key);
+    setLikedProfiles((prev) => { const n = new Set(prev); if (wasLiked) n.delete(key); else n.add(key); return n; });
     try {
-      const res = await fetch(`${getBackendUrl()}/api/users/${currentUser.id}/toggle-favorite/${targetUserId}`, { method: "POST", credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.favorited) setLikedProfiles((prev) => new Set(prev).add(targetUserId));
-        else setLikedProfiles((prev) => { const n = new Set(prev); n.delete(targetUserId); return n; });
-      }
-    } catch {}
+      const data = await api.post(`/api/users/${currentUser.id}/toggle-favorite/${targetUserId}`);
+      setLikedProfiles((prev) => { const n = new Set(prev); if (data.favorited) n.add(key); else n.delete(key); return n; });
+    } catch {
+      setLikedProfiles((prev) => { const n = new Set(prev); if (wasLiked) n.add(key); else n.delete(key); return n; });
+    }
   };
   const formatDate = (d) => {
     if (!d) return "Present";
@@ -62,7 +73,7 @@ export default function UserProfile() {
 
   if (loading) {
     return (
-      <DashboardLayout sidebarItems={sidebarItems}>
+      <DashboardLayout >
         <div className="space-y-4">
           <div className="rounded-2xl bg-gray-900 h-64 animate-pulse" />
           <div className="grid grid-cols-3 gap-4">
@@ -75,7 +86,7 @@ export default function UserProfile() {
   }
   if (error) {
     return (
-      <DashboardLayout sidebarItems={sidebarItems}>
+      <DashboardLayout >
         <div className="max-w-4xl mx-auto p-6">
           <button onClick={() => navigate(-1)} className="flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 mb-4"><FiArrowLeft className="w-4 h-4" /> Back</button>
           <div className="bg-white border border-gray-200 p-12 text-center">
@@ -87,24 +98,35 @@ export default function UserProfile() {
     );
   }
 
-  const { user, experiences, educations, skills, projects, publications, awards, certifications, languages, volunteer_experiences, references, hobby_interests, professional_memberships, patents, course_trainings, social_media_links, key_achievements, conferences, speaking_engagements, licenses, team_member_info, is_team_member, hired_organizations } = profileData;
+  const { user, experiences, educations, skills, projects, publications, awards, certifications, languages, social_media_links, team_member_info, is_team_member, hired_organizations } = profileData;
 
   return (
-    <DashboardLayout sidebarItems={sidebarItems}>
-      {/* Back */}
-      <button onClick={() => navigate(-1)} className="inline-flex items-center gap-1.5 text-sm text-gray-600 hover:text-gray-900 mb-4"><FiArrowLeft className="w-4 h-4" /> Back</button>
+    <DashboardLayout >
+      {/* Back + own-profile edit */}
+      <div className="flex items-center justify-between mb-4">
+        <button onClick={() => navigate(-1)} className="inline-flex items-center gap-1.5 text-sm text-gray-600 hover:text-gray-900"><FiArrowLeft className="w-4 h-4" /> Back</button>
+        {currentUser && String(currentUser.id) === String(userId) && (
+          <button onClick={() => navigate("/in/profile")} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200 text-xs font-semibold text-blue-600 hover:bg-blue-50 rounded-md">
+            <FiEdit2 className="w-3.5 h-3.5" /> Edit my profile
+          </button>
+        )}
+      </div>
 
       {/* Hero */}
       <div className="relative overflow-hidden bg-gray-900 text-white mb-6">
         {user.banner && <img src={getUploadUrl(user.banner)} alt="banner" className="absolute inset-0 w-full h-full object-cover opacity-20" />}
         <div className="absolute inset-0 bg-gradient-to-br from-blue-600/20 via-transparent to-indigo-600/20" />
         <div className="relative p-6 md:p-8 flex flex-col md:flex-row gap-6">
-          {user.profile_picture ? <img src={getUploadUrl(user.profile_picture)} alt={user.name} className="w-24 h-24 rounded-full object-cover border-4 border-white/20 shrink-0" /> : <div className="w-24 h-24 rounded-full bg-white/20 flex items-center justify-center text-2xl font-bold shrink-0">{(user.name || user.email)[0].toUpperCase()}</div>}
+          {user.profile_picture ? <img src={getUploadUrl(user.profile_picture)} alt={user.name} className={`w-24 h-24 rounded-full object-cover border-4 border-white/20 ring-4 ring-offset-2 ring-offset-transparent shrink-0 ${employmentMeta(user.employment_status).ring}`} /> : <div className={`w-24 h-24 rounded-full bg-white/20 flex items-center justify-center text-2xl font-bold shrink-0 ring-4 ring-offset-2 ring-offset-transparent ${employmentMeta(user.employment_status).ring}`}>{(user.name || user.email)[0].toUpperCase()}</div>}
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h1 className="text-2xl md:text-3xl font-bold">{user.name || user.email}</h1>
+                {user.headline && (
+                  <p className="text-gray-200 mt-1 text-sm md:text-[15px] font-medium">{user.headline}</p>
+                )}
                 <p className="text-gray-300 mt-1 flex flex-wrap items-center gap-2 text-sm">
+                  <EmploymentBadge status={user.employment_status} />
                   <span className={`px-2 py-1 text-xs font-medium border ${is_team_member ? "bg-green-500/20 text-green-200 border-green-400/20" : "bg-amber-500/20 text-amber-200 border-amber-400/20"}`}>{is_team_member ? "In your team" : "Not in team"}</span>
                   {team_member_info && <><span className="bg-white/10 border border-white/20 px-2 py-1 text-xs">{team_member_info.role}</span><span className="text-gray-400">Joined {formatDate(team_member_info.join_date)}</span></>}
                 </p>
@@ -114,8 +136,8 @@ export default function UserProfile() {
               </div>
               {currentUser && currentUser.id !== parseInt(userId) && (
                 <div className="flex gap-2">
-                  <button onClick={() => toggleLike(parseInt(userId))} className={`p-2.5 ${likedProfiles.has(userId) ? "bg-red-500 text-white" : "bg-white/10 border border-white/20 text-white hover:bg-white/20"}`}><FiHeart className={`w-5 h-5 ${likedProfiles.has(userId) ? "fill-white" : ""}`} /></button>
-                  <button onClick={() => window.open(`/profile/${userId}`, "_blank")} className="p-2.5 bg-white/10 border border-white/20 text-white hover:bg-white/20"><FiGlobe className="w-5 h-5" /></button>
+                  <button onClick={() => toggleLike(userId)} className={`p-2.5 ${likedProfiles.has(String(userId)) ? "bg-red-500 text-white" : "bg-white/10 border border-white/20 text-white hover:bg-white/20"}`}><FiHeart className={`w-5 h-5 ${likedProfiles.has(String(userId)) ? "fill-white" : ""}`} /></button>
+                  <button onClick={() => window.open(`/in/profile/${userId}`, "_blank")} className="p-2.5 bg-white/10 border border-white/20 text-white hover:bg-white/20"><FiGlobe className="w-5 h-5" /></button>
                 </div>
               )}
             </div>
@@ -144,8 +166,21 @@ export default function UserProfile() {
               <div className="mt-4 space-y-3">
                 {skills.map((skill) => (
                   <div key={skill.id}>
-                    <div className="flex justify-between text-sm"><span className="font-medium text-gray-900">{skill.name}</span><span className="text-xs text-gray-500 capitalize">{skill.level}</span></div>
-                    <div className="mt-1 h-1.5 bg-gray-100"><div className={`h-1.5 ${skill.level === "expert" ? "bg-green-600 w-full" : skill.level === "advanced" ? "bg-blue-600 w-4/5" : skill.level === "intermediate" ? "bg-amber-500 w-3/5" : "bg-gray-400 w-2/5"}`} /></div>
+                    <div className="flex justify-between text-sm">
+                      <span className="font-medium text-gray-900">
+                        {skill.name}
+                        {skill.verified && (
+                          <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle text-[10px] font-semibold text-green-700 bg-green-50 border border-green-200 px-1 py-px rounded" title={skill.evidence_source === "assessment" ? "Level confirmed by a skills assessment" : `Backed by ${String(skill.evidence_source || "").replace(/_/g, " ")}`}>
+                            <FiCheckCircle className="w-2.5 h-2.5" /> Verified
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-xs text-gray-500 capitalize">{skill.level}</span>
+                    </div>
+                    {/* Levels are canonical Title-Case from the backend taxonomy
+                        (BEGINNER/EXPERT etc.), so compare case-insensitively
+                        rather than against lowercase literals. */}
+                    <div className="mt-1 h-1.5 bg-gray-100"><div className={`h-1.5 ${LEVEL_BAR_CLASS[(skill.level || "").toLowerCase()] || "bg-gray-400 w-2/5"}`} /></div>
                   </div>
                 ))}
               </div>

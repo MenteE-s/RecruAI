@@ -4,9 +4,23 @@ import json
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from ...utils.kafka_service import kafka_service as kafka
+from ...utils.timezone_utils import utc_now_iso, utc_iso
 
 # Create a separate blueprint for practice AI agents to avoid circular imports
 practice_ai_bp = Blueprint("practice_ai", __name__)
+
+
+@practice_ai_bp.before_request
+def _require_verified_email():
+    """Apply the same verified-email gate as the main API blueprint.
+
+    Registering this in the app factory breaks a second ``create_app`` call
+    (Flask forbids blueprint setup after registration). Importing the guard
+    lazily keeps the circular-import workaround intact.
+    """
+    from ..guards import require_verified_email
+
+    return require_verified_email()
 
 
 def _build_default_system_prompt(name: str, industry: str) -> str:
@@ -29,7 +43,7 @@ def list_practice_ai_agents():
     from ...utils.subscription import SubscriptionManager
 
     user_id = get_jwt_identity()
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
 
     # Check if user can access this feature (free during trial)
     if not user.can_access_feature("practice_ai_agents"):
@@ -53,7 +67,7 @@ def create_practice_ai_agent():
     from ...utils.subscription import SubscriptionManager
 
     user_id = get_jwt_identity()
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
 
     # Check if user can access this feature (free during trial)
     if not user.can_access_feature("practice_ai_agents"):
@@ -88,7 +102,7 @@ def create_practice_ai_agent():
         'user_id': agent.user_id,
         'name': agent.name,
         'industry': agent.industry,
-        'timestamp': datetime.utcnow().isoformat()
+        'timestamp': utc_now_iso()
     })
 
     return jsonify(agent.to_dict()), 201
@@ -140,7 +154,7 @@ def update_practice_ai_agent(agent_id):
         'user_id': agent.user_id,
         'name': agent.name,
         'industry': agent.industry,
-        'updated_at': agent.updated_at.isoformat()
+        'updated_at': utc_iso(agent.updated_at)
     })
 
     return jsonify(agent.to_dict()), 200
@@ -165,7 +179,7 @@ def delete_practice_ai_agent(agent_id):
     kafka.emit_event('practice_ai_agent_deleted', {
         'agent_id': agent_id_val,
         'user_id': user_id_val,
-        'timestamp': datetime.utcnow().isoformat()
+        'timestamp': utc_now_iso()
     })
 
     return jsonify({"message": "Practice AI agent deleted successfully"}), 200
@@ -179,12 +193,13 @@ def schedule_practice_interview(agent_id):
     from ...models import PracticeAIAgent, Interview, User
 
     user_id = get_jwt_identity()
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
     agent = PracticeAIAgent.query.filter_by(id=agent_id, user_id=user_id).first_or_404()
 
-    # Check if user can schedule interviews (free during trial)
-    if not user.can_schedule_interview():
-        return jsonify({"error": "Interview scheduling requires an active subscription or trial"}), 403
+    # Same entitlement as creating/listing agents: practice features are
+    # CVAI-gated, not org-interview-quota-gated.
+    if not user.can_access_feature("practice_ai_agents"):
+        return jsonify({"error": "Practice AI agents require an active subscription or trial"}), 403
 
     payload = request.get_json(silent=True) or {}
 
@@ -201,18 +216,18 @@ def schedule_practice_interview(agent_id):
     )
     db.session.add(interview)
     db.session.commit()
-    
+
     # Emit Kafka event for practice interview scheduling
     kafka.emit_event('practice_interview_scheduled', {
         'interview_id': interview.id,
         'user_id': interview.user_id,
         'agent_id': agent.id,
         'agent_name': agent.name,
-        'scheduled_at': interview.scheduled_at.isoformat(),
-        'timestamp': datetime.utcnow().isoformat()
+        'scheduled_at': utc_iso(interview.scheduled_at),
+        'timestamp': utc_now_iso()
     })
-    
-    return {
+
+    return jsonify({
         'id': interview.id,
         'message': 'Practice interview scheduled successfully'
-    }, 201
+    }), 201

@@ -1,6 +1,7 @@
 from flask import request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from .. import api_bp
+from ...utils.timezone_utils import utc_now_iso, utc_iso
 from ...extensions import db
 from ...models import Experience, Organization, Project
 import json
@@ -50,7 +51,7 @@ def create_experience():
     company_text = data['company']
     organization_id = data.get('organization_id') or None
     if organization_id:
-        org = Organization.query.get(organization_id)
+        org = db.session.get(Organization, organization_id)
         if not org:
             return jsonify({'error': 'Organization not found'}), 400
         company_text = org.name
@@ -77,7 +78,7 @@ def create_experience():
         'user_id': user_id,
         'title': experience.title,
         'company': experience.company,
-        'timestamp': datetime.utcnow().isoformat()
+        'timestamp': utc_now_iso()
     })
 
     return jsonify({'message': 'Experience created successfully', 'experience': experience.to_dict()}), 201
@@ -98,7 +99,7 @@ def update_experience(exp_id):
     if 'organization_id' in data:
         org_id = data.pop('organization_id') or None
         if org_id:
-            org = Organization.query.get(org_id)
+            org = db.session.get(Organization, org_id)
             if not org:
                 return jsonify({'error': 'Organization not found'}), 400
             experience.organization_id = org.id
@@ -109,7 +110,7 @@ def update_experience(exp_id):
     for key, value in data.items():
         if key in ('start_date', 'end_date') and value in ('', None):
             setattr(experience, key, None)
-        elif hasattr(experience, key):
+        elif key not in ('id', 'user_id', 'created_at', 'updated_at', 'organization_id') and hasattr(experience, key):
             setattr(experience, key, value)
 
     # Free-text rename breaks the link (same as LinkedIn clearing the company).
@@ -126,7 +127,7 @@ def update_experience(exp_id):
         'user_id': user_id,
         'title': experience.title,
         'company': experience.company,
-        'timestamp': datetime.utcnow().isoformat()
+        'timestamp': utc_now_iso()
     })
 
     return jsonify({'message': 'Experience updated successfully', 'experience': experience.to_dict()}), 200
@@ -149,7 +150,7 @@ def delete_experience(exp_id):
     kafka.emit_event('profile_experience_deleted', {
         'experience_id': exp_id_val,
         'user_id': user_id,
-        'timestamp': datetime.utcnow().isoformat()
+        'timestamp': utc_now_iso()
     })
 
     return jsonify({'message': 'Experience deleted successfully'}), 200
@@ -206,7 +207,7 @@ def update_project(project_id):
 
     data = request.get_json()
     for key, value in data.items():
-        if hasattr(project, key):
+        if key not in ('id', 'user_id', 'created_at', 'updated_at', 'organization_id') and hasattr(project, key):
             if key == 'technologies':
                 setattr(project, key, json.dumps(value) if value else None)
             else:

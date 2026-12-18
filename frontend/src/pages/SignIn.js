@@ -1,7 +1,26 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import {
+  FiArrowLeft,
+  FiEye,
+  FiEyeOff,
+  FiCheck,
+  FiZap,
+  FiTarget,
+  FiUsers,
+} from "react-icons/fi";
 import { useToast } from "../components/ui/ToastContext";
-import { getBackendUrl } from "../utils/auth";
+import { getSafeNextPath, setAuthSession } from "../utils/auth";
+import { api } from "../utils/apiClient";
+import { apiErrorMessage } from "../utils/apiErrors";
+import OtpVerify from "../components/auth/OtpVerify";
+import GoogleSignInButton from "../components/auth/GoogleSignInButton";
+
+const HIGHLIGHTS = [
+  { icon: FiTarget, title: "AI-matched jobs", text: "Roles tailored to your skills, not keywords." },
+  { icon: FiZap, title: "Unlimited mock interviews", text: "Practice with instant AI feedback." },
+  { icon: FiUsers, title: "Pipeline automation", text: "Applied → hired, fully tracked." },
+];
 
 export default function SignIn() {
   const [email, setEmail] = useState("");
@@ -9,16 +28,12 @@ export default function SignIn() {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [role, setRole] = useState("individual");
+  const [otpEmail, setOtpEmail] = useState(null);
+  const [mfaChallenge, setMfaChallenge] = useState(null);
+  const [mfaCode, setMfaCode] = useState("");
   const navigate = useNavigate();
-  const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
   const { showToast } = useToast();
-
-  useEffect(() => {
-    const update = (e) => setMousePosition({ x: e.clientX, y: e.clientY });
-    window.addEventListener("mousemove", update);
-    return () => window.removeEventListener("mousemove", update);
-  }, []);
+  const nextPath = getSafeNextPath();
 
   // Verify stored token with the server on mount. If valid, redirect to dashboard.
   useEffect(() => {
@@ -29,7 +44,7 @@ export default function SignIn() {
         if (!mounted) return;
         const user = await verifyTokenWithServer();
         if (user) {
-          navigate("/dashboard", { replace: true });
+          navigate(nextPath || "/feed", { replace: true });
         }
       } catch (e) {
         // ignore
@@ -39,60 +54,34 @@ export default function SignIn() {
     return () => {
       mounted = false;
     };
-  }, [navigate]);
+  }, [navigate, nextPath]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("reset") === "success") {
+      showToast({
+        message: "Password reset — sign in with your new password",
+        type: "success",
+        position: "side",
+        duration: 4000,
+      });
+    }
+  }, [showToast]);
 
   async function submit(e) {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        // do not send client-side role — server determines role from the user record
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        const msg = data.error || "Sign in failed";
-        setError(msg);
-        // show side toast for errors
-        showToast({
-          message: msg,
-          type: "error",
-          position: "side",
-          duration: 3500,
-        });
-        setLoading(false);
+      // Do not send a client-side role - the server determines it.
+      const data = await api.post("/api/auth/login", { email, password });
+      if (data.mfa_required) {
+        // Password was correct, but no session exists until the second factor.
+        setMfaChallenge(data.challenge_token);
         return;
       }
-      // If the user selected a role in the UI that doesn't match the server role,
-      // don't block sign-in — prefer the server-verified role. Show a warning
-      // so the user knows which dashboard they'll land on.
-      if (data.user && data.user.role && role && data.user.role !== role) {
-        const msg = `Account role mismatch: this email is registered as '${data.user.role}'. Signing in as '${data.user.role}'.`;
-        showToast({
-          message: msg,
-          type: "warning",
-          position: "center",
-          duration: 4500,
-        });
-        // override client role with server role
-        setRole(data.user.role);
-      }
-      // store token, mark authenticated and redirect to dashboard
-      // Store the access token for header-based auth
-      if (data.access_token) {
-        localStorage.setItem("access_token", data.access_token);
-      }
-      // mark auth for frontend-only checks (will be refreshed by /api/auth/me)
-      localStorage.setItem("isAuthenticated", "true");
-      // use server-verified role from response (do not trust the client-side role selector)
-      if (data.user && data.user.role) {
-        localStorage.setItem("authRole", data.user.role);
-      }
-      // show success toast
+      // Keep the access token in memory only; the refresh cookie is HttpOnly.
+      setAuthSession(data.access_token, data.user);
       showToast({
         message: "Signed in",
         type: "success",
@@ -100,10 +89,7 @@ export default function SignIn() {
         duration: 2200,
       });
       // prefer SPA navigation but fall back to full reload if SPA route doesn't take
-      navigate("/dashboard", { replace: true });
-      // debug helper: log server response
-      // eslint-disable-next-line no-console
-      console.log("login response", data);
+      navigate(nextPath || "/feed", { replace: true });
       if (typeof window !== "undefined") {
         // small delay: if SPA navigation didn't change the path (protected route may redirect),
         // force a hard navigation to help surface errors in the network tab.
@@ -113,163 +99,300 @@ export default function SignIn() {
             console.warn(
               "SPA navigation to /dashboard didn't take effect — forcing full reload"
             );
-            window.location.assign("/dashboard");
+            window.location.assign(nextPath || "/feed");
           }
         }, 600);
       }
     } catch (err) {
-      setError("Network error");
+      // Unverified account: move to the OTP step (a fresh code was sent).
+      if (err.status === 403 && err.code === "email_not_verified") {
+        const payload = err.payload || {};
+        setOtpEmail(payload.email || email);
+        showToast({
+          message: payload.code_resent
+            ? "Account not verified — we sent you a fresh code"
+            : "Account not verified — enter your code or resend it",
+          type: "warning",
+          position: "side",
+          duration: 4000,
+        });
+        return;
+      }
+      const msg = apiErrorMessage(err, "Sign in failed");
+      setError(msg);
+      showToast({
+        message: msg,
+        type: "error",
+        position: "side",
+        duration: 3500,
+      });
     } finally {
       setLoading(false);
     }
   }
 
-  return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center relative overflow-hidden">
-      {/* Background animated layers (matching Hero) */}
-      <div className="absolute inset-0 bg-grid-pattern opacity-6 pointer-events-none"></div>
-      <div className="absolute inset-0 bg-gradient-to-r from-primary-400/20 via-accent-400/20 to-primary-400/20 bg-300% animate-gradient pointer-events-none"></div>
-      <div
-        className="absolute w-96 h-96 bg-gradient-radial from-primary-200/30 to-transparent rounded-full pointer-events-none transition-all duration-300 blur-3xl"
-        style={{ left: mousePosition.x - 192, top: mousePosition.y - 192 }}
-      ></div>
+  async function submitMfa(e) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const data = await api.post("/api/auth/mfa/verify", {
+        challenge_token: mfaChallenge,
+        code: mfaCode.trim(),
+      });
+      setAuthSession(data.access_token, data.user);
+      showToast({
+        message: "Signed in",
+        type: "success",
+        position: "side",
+        duration: 2200,
+      });
+      navigate(nextPath || "/feed", { replace: true });
+    } catch (err) {
+      setError(apiErrorMessage(err, "Verification failed"));
+    } finally {
+      setLoading(false);
+    }
+  }
 
-      <div className="max-w-5xl w-full grid grid-cols-1 md:grid-cols-2 shadow-lg rounded overflow-hidden relative z-10">
-        {/* Left panel - message */}
-        <div className="hidden md:flex flex-col justify-center p-10 bg-gradient-to-br from-indigo-600 to-blue-500 text-white">
-          <h3 className="text-3xl font-bold mb-4">Welcome back</h3>
-          <p className="text-sm opacity-90">
-            Sign in to access your RecruAI dashboard, manage candidates, and
-            streamline hiring with AI-powered suggestions.
-          </p>
-          <div className="mt-6">
-            <ul className="space-y-2 text-sm">
-              <li>• Fast candidate screening</li>
-              <li>• Smart job matching</li>
-              <li>• Collaboration tools</li>
-            </ul>
+  function handleVerified(data) {
+    setAuthSession(data.access_token, data.user);
+    showToast({ message: "Email verified — signed in", type: "success", position: "side", duration: 2400 });
+    navigate(nextPath || "/feed", { replace: true });
+  }
+
+  return (
+    <div className="min-h-screen bg-white text-neutral-900">
+      <div className="grid min-h-screen grid-cols-1 lg:grid-cols-2">
+        {/* Left — form column */}
+        <div className="flex flex-col px-6 py-6 sm:px-12 lg:px-16 xl:px-24">
+          <div className="flex items-center justify-between">
+            <button
+              onClick={() => navigate("/")}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-500 hover:text-neutral-900 transition-colors"
+              type="button"
+            >
+              <FiArrowLeft className="w-4 h-4" /> Back
+            </button>
+            <span className="text-sm font-extrabold tracking-tight">
+              RecruAI <span className="font-medium text-neutral-400">by MenteE</span>
+            </span>
+          </div>
+
+          <div className="flex flex-1 items-center justify-center py-10">
+            <div className="w-full max-w-md">
+              {mfaChallenge ? (
+                <>
+                  <p className="text-xs font-bold uppercase tracking-[0.2em] text-neutral-400">
+                    Two-factor check
+                  </p>
+                  <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
+                    Confirm it&apos;s you
+                  </h1>
+                  <p className="mt-2 text-sm text-neutral-500">
+                    Enter the 6-digit code from your authenticator app, or one
+                    of your recovery codes.
+                  </p>
+                  {error && (
+                    <div className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700">
+                      {error}
+                    </div>
+                  )}
+                  <form onSubmit={submitMfa} className="mt-6 space-y-4">
+                    <div>
+                      <label
+                        htmlFor="signin-mfa-code"
+                        className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-neutral-500"
+                      >
+                        Code
+                      </label>
+                      <input
+                        id="signin-mfa-code"
+                        className="block w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-neutral-900 placeholder-gray-400 outline-none transition focus:border-neutral-900 focus:bg-white focus:ring-2 focus:ring-neutral-900/10"
+                        value={mfaCode}
+                        onChange={(e) => setMfaCode(e.target.value)}
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        placeholder="123456 or recovery code"
+                        autoFocus
+                        required
+                      />
+                    </div>
+                    <button
+                      className="w-full rounded-lg bg-neutral-900 py-3 text-sm font-bold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60"
+                      disabled={loading}
+                      type="submit"
+                    >
+                      {loading ? "Verifying…" : "Verify"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMfaChallenge(null);
+                        setMfaCode("");
+                        setError(null);
+                      }}
+                      className="w-full text-center text-xs font-semibold text-neutral-500 underline underline-offset-4 hover:text-neutral-900"
+                    >
+                      Back to sign in
+                    </button>
+                  </form>
+                </>
+              ) : otpEmail ? (
+                <OtpVerify email={otpEmail} onVerified={handleVerified} onBack={() => setOtpEmail(null)} />
+              ) : (
+              <>
+              <p className="text-xs font-bold uppercase tracking-[0.2em] text-neutral-400">
+                Welcome back
+              </p>
+              <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
+                Sign in to RecruAI
+              </h1>
+              <p className="mt-2 text-sm text-neutral-500">
+                New here?{" "}
+                <Link
+                  to="/register"
+                  className="font-semibold text-neutral-900 underline underline-offset-4 hover:no-underline"
+                >
+                  Create an account
+                </Link>
+              </p>
+
+              {error && (
+                <div className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700">
+                  {error}
+                </div>
+              )}
+
+              <form onSubmit={submit} className="mt-6 space-y-4">
+                <div>
+                  <label
+                    htmlFor="signin-email"
+                    className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-neutral-500"
+                  >
+                    Email
+                  </label>
+                  <input
+                    id="signin-email"
+                    className="block w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-neutral-900 placeholder-gray-400 outline-none transition focus:border-neutral-900 focus:bg-white focus:ring-2 focus:ring-neutral-900/10"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                    required
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="signin-password"
+                    className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-neutral-500"
+                  >
+                    Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="signin-password"
+                      className="block w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 pr-11 text-sm text-neutral-900 placeholder-gray-400 outline-none transition focus:border-neutral-900 focus:bg-white focus:ring-2 focus:ring-neutral-900/10"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
+                      placeholder="••••••••"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((s) => !s)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-900 transition-colors"
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                    >
+                      {showPassword ? (
+                        <FiEyeOff className="w-5 h-5" />
+                      ) : (
+                        <FiEye className="w-5 h-5" />
+                      )}
+                    </button>
+                  </div>
+                  <div className="mt-1.5 text-right">
+                    <Link
+                      to="/forgot-password"
+                      className="text-xs font-semibold text-neutral-500 underline underline-offset-4 transition-colors hover:text-neutral-900"
+                    >
+                      Forgot password?
+                    </Link>
+                  </div>
+                </div>
+                <button
+                  className="w-full rounded-lg bg-neutral-900 py-3 text-sm font-bold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={loading}
+                  type="submit"
+                >
+                  {loading ? "Signing in…" : "Sign in"}
+                </button>
+              </form>
+
+              <GoogleSignInButton
+                text="signin_with"
+                onSuccess={() => navigate(nextPath || "/feed", { replace: true })}
+              />
+
+              <p className="mt-6 text-center text-xs leading-relaxed text-neutral-400">
+                By continuing you agree to our{" "}
+                <Link to="/terms" className="underline underline-offset-2 hover:text-neutral-700">
+                  Terms
+                </Link>{" "}
+                and{" "}
+                <Link to="/privacy" className="underline underline-offset-2 hover:text-neutral-700">
+                  Privacy Policy
+                </Link>
+                .
+              </p>
+              </>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Right panel - form */}
-        <div className="bg-white p-8">
-          <div className="flex items-center justify-between mb-4">
-            <button
-              onClick={() => navigate("/")}
-              className="text-sm text-gray-500 hover:underline"
-              type="button"
-            >
-              ← Back
-            </button>
-            <Link
-              to="/register"
-              className="text-sm text-blue-600 hover:underline"
-            >
-              Create account
-            </Link>
+        {/* Right — brand panel */}
+        <div className="relative hidden overflow-hidden bg-neutral-900 text-white lg:flex lg:flex-col lg:justify-between lg:p-12 xl:p-16">
+          <div
+            className="pointer-events-none absolute inset-0 opacity-[0.35]"
+            style={{
+              backgroundImage:
+                "radial-gradient(circle at 80% 10%, rgba(255,255,255,0.14), transparent 45%), radial-gradient(circle at 10% 90%, rgba(255,255,255,0.08), transparent 40%)",
+            }}
+          />
+          <div className="relative">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-semibold text-neutral-200">
+              <span className="h-2 w-2 rounded-full bg-emerald-400" />
+              Live — AI hiring platform
+            </span>
+            <h2 className="mt-6 text-4xl font-extrabold leading-[1.05] tracking-tight xl:text-5xl">
+              Welcome back.
+              <br />
+              <span className="text-neutral-400">Pick up where you left off.</span>
+            </h2>
           </div>
-          <h2 className="text-2xl font-bold mb-2">Sign in</h2>
-          <div className="flex items-center gap-3 mb-6 p-1 bg-gray-100 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setRole("individual")}
-              className={`flex-1 px-4 py-2 rounded-md text-sm font-medium transition-all duration-200 ${
-                role === "individual"
-                  ? "bg-white text-indigo-700 shadow-sm border border-indigo-200"
-                  : "text-gray-600 hover:text-gray-800"
-              }`}
-            >
-              👤 Individual
-            </button>
-            <button
-              type="button"
-              onClick={() => setRole("organization")}
-              className={`flex-1 px-4 py-2 rounded-md text-sm font-medium transition-all duration-200 ${
-                role === "organization"
-                  ? "bg-white text-indigo-700 shadow-sm border border-indigo-200"
-                  : "text-gray-600 hover:text-gray-800"
-              }`}
-            >
-              🏢 Organization
-            </button>
-          </div>
-          {error && <div className="text-red-600 mb-2">{error}</div>}
 
-          <form onSubmit={submit}>
-            <label className="block mb-2">
-              <span className="text-sm">Email</span>
-              <input
-                className="mt-1 block w-full border px-3 py-2 rounded"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                type="email"
-                required
-              />
-            </label>
-            <label className="block mb-4 relative">
-              <span className="text-sm">Password</span>
-              <input
-                className="mt-1 block w-full border px-3 py-2 rounded pr-10"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                type={showPassword ? "text" : "password"}
-                required
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((s) => !s)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-              >
-                {showPassword ? (
-                  // eye-off icon
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="w-5 h-5"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M13.875 18.825A10.05 10.05 0 0112 19c-5.523 0-10-4.477-10-10 0-1.039.164-2.04.468-2.985M6.11 6.11A9.955 9.955 0 0112 5c5.523 0 10 4.477 10 10 0 1.042-.161 2.04-.466 2.984M3 3l18 18"
-                    />
-                  </svg>
-                ) : (
-                  // eye icon
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="w-5 h-5"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                    />
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-                    />
-                  </svg>
-                )}
-              </button>
-            </label>
-            <button
-              className="w-full bg-blue-600 text-white py-2 rounded"
-              disabled={loading}
-              type="submit"
-            >
-              {loading ? "Signing in…" : "Sign in"}
-            </button>
-          </form>
+          <div className="relative space-y-5">
+            {HIGHLIGHTS.map(({ icon: Icon, title, text }) => (
+              <div key={title} className="flex items-start gap-4">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.06]">
+                  <Icon className="h-5 w-5 text-emerald-400" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold">{title}</p>
+                  <p className="mt-0.5 text-sm text-neutral-400">{text}</p>
+                </div>
+              </div>
+            ))}
+            <div className="flex items-center gap-2 border-t border-white/10 pt-6 text-xs text-neutral-400">
+              <FiCheck className="h-4 w-4 text-emerald-400" />
+              Built for Pakistan — expanding across the Gulf &amp; beyond
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -1,11 +1,14 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
+from sqlalchemy.orm import selectinload
 from .. import api_bp
 from ...models import ShareableProfile, ProfileAnalytics, User, ProfileSection
 from ...extensions import db
 from ...utils.pagination import Pagination, get_pagination_params, paginated_response
-from datetime import datetime, timedelta
+from ...utils.security import anonymize_ip
+from datetime import datetime, timedelta, timezone
 import re
+from urllib.parse import urlparse
 
 
 @api_bp.route('/profiles', methods=['GET'])
@@ -59,11 +62,13 @@ def create_profile():
     if existing:
         return jsonify({'success': False, 'message': 'Slug already exists'}), 409
 
-    # Parse expiry date if provided
+    # Parse expiry date if provided (normalize to naive UTC for DB storage)
     expires_at = None
     if 'expires_at' in data and data['expires_at']:
         try:
             expires_at = datetime.fromisoformat(data['expires_at'].replace('Z', '+00:00'))
+            if expires_at.tzinfo is not None:
+                expires_at = expires_at.astimezone(timezone.utc).replace(tzinfo=None)
         except ValueError:
             return jsonify({'success': False, 'message': 'Invalid expiry date format'}), 400
 
@@ -131,13 +136,16 @@ def update_profile(slug):
         if field in data:
             setattr(profile, field, data[field])
 
-    # Handle expiry date
+    # Handle expiry date (normalize to naive UTC for DB storage)
     if 'expires_at' in data:
         if data['expires_at'] is None:
             profile.expires_at = None
         else:
             try:
-                profile.expires_at = datetime.fromisoformat(data['expires_at'].replace('Z', '+00:00'))
+                parsed = datetime.fromisoformat(data['expires_at'].replace('Z', '+00:00'))
+                if parsed.tzinfo is not None:
+                    parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+                profile.expires_at = parsed
             except ValueError:
                 return jsonify({'success': False, 'message': 'Invalid expiry date format'}), 400
 
@@ -173,26 +181,45 @@ def delete_profile(slug):
 def get_public_profile(slug):
     """Get public shareable profile (no auth required)"""
     profile = ShareableProfile.query.filter_by(slug=slug).first()
-    if not profile or not profile.can_access():
+    if not profile or not profile.is_public or not profile.can_access():
         return jsonify({'success': False, 'message': 'Profile not found or expired'}), 404
 
-    # Track analytics
-    ip_address = request.remote_addr
-    user_agent = request.headers.get('User-Agent')
+    # Track analytics without keeping visitor-identifying data: the IP is
+    # truncated to its network, the user agent is dropped, and the referrer is
+    # reduced to its origin (query strings can carry search terms).
     referrer = request.headers.get('Referer')
+    referrer_origin = None
+    if referrer:
+        parsed_referrer = urlparse(referrer)
+        if parsed_referrer.scheme in ('http', 'https') and parsed_referrer.netloc:
+            referrer_origin = f"{parsed_referrer.scheme}://{parsed_referrer.netloc}"[:500]
 
     analytics = ProfileAnalytics(
         profile_id=profile.id,
-        ip_address=ip_address,
-        user_agent=user_agent,
-        referrer=referrer
+        ip_address=anonymize_ip(request.remote_addr),
+        user_agent=None,
+        referrer=referrer_origin
     )
 
     db.session.add(analytics)
     profile.increment_views()
 
-    # Get user data with visibility settings
-    user = profile.user
+    # Get user data with visibility settings. Eager-load every collection
+    # to_public_dict() serializes so one profile view stays constant-query.
+    user = (
+        User.query.options(
+            selectinload(User.organization),
+            selectinload(User.experiences),
+            selectinload(User.educations),
+            selectinload(User.skills),
+            selectinload(User.projects),
+            selectinload(User.certifications),
+            selectinload(User.publications),
+            selectinload(User.awards),
+        ).filter_by(id=profile.user_id).first()
+    )
+    if user is None:
+        return jsonify({'success': False, 'message': 'Profile not found or expired'}), 404
     user_data = user.to_public_dict()
 
     # Apply visibility filters
@@ -212,9 +239,19 @@ def get_public_profile(slug):
     if not profile.show_projects:
         user_data['projects'] = []
 
-    # Include profile sections
+    # Include profile sections, honoring the same visibility flags as above.
+    _section_visibility = {
+        "experience": profile.show_experience,
+        "education": profile.show_education,
+        "skills": profile.show_skills,
+        "projects": profile.show_projects,
+    }
     profile_sections = ProfileSection.query.filter_by(user_id=user.id).order_by(ProfileSection.order_index).all()
-    user_data['profile_sections'] = [section.to_dict() for section in profile_sections]
+    user_data['profile_sections'] = [
+        section.to_dict()
+        for section in profile_sections
+        if _section_visibility.get(section.section_type, True)
+    ]
 
     return jsonify({
         'success': True,

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { getBackendUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   getUserTimezone,
   setUserTimezone,
@@ -24,17 +24,22 @@ export default function TimezoneSelector({
   const [currentTime, setCurrentTime] = useState("");
   const [saving, setSaving] = useState(false);
 
+  // Hydrate from the server-provided value when it arrives/changes
+  // (e.g. user.timezone from /api/auth/me), keeping local edits intact
+  // only while a save is in flight.
+  useEffect(() => {
+    if (value && !saving) {
+      setSelectedTz(value);
+      setUserTimezone(value);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+
   // Fetch timezone list from backend
   useEffect(() => {
     const fetchTimezones = async () => {
       try {
-        const response = await fetch(`${getBackendUrl()}/api/timezones`, {
-          credentials: "include",
-        });
-        if (response.ok) {
-          const data = await response.json();
-          setTimezones(data);
-        }
+        setTimezones(await api.get("/api/timezones"));
       } catch (error) {
         console.error("Error fetching timezones:", error);
         // Fallback to common timezones
@@ -100,16 +105,7 @@ export default function TimezoneSelector({
           ? `/api/users/${userId}/timezone`
           : `/api/organizations/${organizationId}/timezone`;
 
-        const response = await fetch(endpoint, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ timezone: newTz }),
-        });
-
-        if (!response.ok) {
-          console.error("Failed to save timezone to server");
-        }
+        await api.put(endpoint, { timezone: newTz });
       } catch (error) {
         console.error("Error saving timezone:", error);
       } finally {

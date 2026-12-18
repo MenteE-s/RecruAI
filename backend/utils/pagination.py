@@ -4,8 +4,30 @@ Provides efficient pagination for large datasets to prevent memory issues and im
 """
 
 from flask import request
-from sqlalchemy import desc
+from sqlalchemy import Boolean, Date, DateTime, Float, Integer, Numeric, desc, inspect
 from typing import Dict, List, Any, Tuple
+
+# Columns that must never be filterable/sortable via request params.
+# (Secrets and hashes must not be usable as query oracles.)
+BLOCKED_QUERY_FIELDS = frozenset({
+    "password_hash",
+    "email",
+    "phone",
+    "tokens_used",
+    "interviews_count",
+    "failed_login_attempts",
+    "locked_until",
+    "last_login_at",
+    "password_changed_at",
+    "token_version",
+    "referred_by_email",
+    "referred_by_user_id",
+})
+
+
+def _escape_like(value: str) -> str:
+    """Escape % _ \\ wildcards for LIKE queries to prevent filter bypass."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 class Pagination:
@@ -109,6 +131,49 @@ def paginated_response(items: List[Any], pagination: Dict[str, Any], item_serial
     }
 
 
+def _coerce_filter_value(column, value):
+    """Cast a query-string filter to the column type, or reject it.
+
+    Filters arrive as strings ("post_id=undefined"); comparing them against
+    an integer column is a database error, so invalid values are skipped
+    instead of bubbling up as a 500.
+
+    Returns (ok, coerced_value).
+    """
+    if not isinstance(value, str):
+        return True, value
+    coltype = getattr(column, "type", None)
+    if isinstance(coltype, Integer):
+        try:
+            return True, int(value)
+        except (TypeError, ValueError):
+            return False, None
+    if isinstance(coltype, Boolean):
+        low = value.lower()
+        if low in ("true", "1"):
+            return True, True
+        if low in ("false", "0"):
+            return True, False
+        return False, None
+    if isinstance(coltype, Float) or isinstance(coltype, Numeric):
+        try:
+            return True, float(value)
+        except (TypeError, ValueError):
+            return False, None
+    if isinstance(coltype, DateTime) or isinstance(coltype, Date):
+        from datetime import date, datetime
+
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError:
+            try:
+                parsed = date.fromisoformat(value)
+            except ValueError:
+                return False, None
+        return True, parsed
+    return True, value
+
+
 def apply_filters_and_sorting(query, model_class, filters: Dict[str, Any] = None, sort_by: str = None, sort_order: str = 'desc'):
     """
     Apply filters and sorting to a query
@@ -123,15 +188,30 @@ def apply_filters_and_sorting(query, model_class, filters: Dict[str, Any] = None
     Returns:
         Modified query object
     """
+    # Relationships cannot be filtered with a simple column equality/ILIKE and
+    # would otherwise 500 on public endpoints. Skip them rather than guessing a
+    # join.
+    relationship_names = set()
+    if filters:
+        try:
+            relationship_names = {rel.key for rel in inspect(model_class).relationships}
+        except Exception:
+            relationship_names = set()
+
     # Apply filters
     if filters:
         for field, value in filters.items():
+            if field in BLOCKED_QUERY_FIELDS or field in relationship_names:
+                continue
             if hasattr(model_class, field) and value is not None:
                 column = getattr(model_class, field)
+                ok, value = _coerce_filter_value(column, value)
+                if not ok:
+                    continue
                 # Handle different filter types
                 if isinstance(value, str):
-                    # Case-insensitive partial match for strings
-                    query = query.filter(column.ilike(f'%{value}%'))
+                    # Case-insensitive partial match for strings (escape wildcards)
+                    query = query.filter(column.ilike(f'%{_escape_like(value)}%', escape='\\'))
                 elif isinstance(value, list):
                     # IN clause for lists
                     query = query.filter(column.in_(value))
@@ -140,7 +220,7 @@ def apply_filters_and_sorting(query, model_class, filters: Dict[str, Any] = None
                     query = query.filter(column == value)
 
     # Apply sorting
-    if sort_by and hasattr(model_class, sort_by):
+    if sort_by and sort_by not in BLOCKED_QUERY_FIELDS and sort_by not in relationship_names and hasattr(model_class, sort_by):
         column = getattr(model_class, sort_by)
         if sort_order.lower() == 'asc':
             query = query.order_by(column.asc())
@@ -156,12 +236,16 @@ def apply_filters_and_sorting(query, model_class, filters: Dict[str, Any] = None
     return query
 
 
-def get_request_filters(model_class) -> Dict[str, Any]:
+def get_request_filters(model_class, allowed_fields=None) -> Dict[str, Any]:
     """
     Extract filter parameters from request args based on model fields
 
     Args:
         model_class: The model class to check for valid filter fields
+        allowed_fields: Optional allowlist of column names. When given, only
+            these fields may be filtered on. Endpoints should pass one: the
+            global blocklist is a floor, not a substitute for a per-endpoint
+            decision about what a caller may use as a query oracle.
 
     Returns:
         Dict of valid filters
@@ -172,6 +256,14 @@ def get_request_filters(model_class) -> Dict[str, Any]:
     for arg, value in request.args.items():
         # Skip pagination and sorting parameters
         if arg in ['page', 'per_page', 'sort_by', 'sort_order']:
+            continue
+
+        # Never allow filtering on sensitive columns
+        if arg in BLOCKED_QUERY_FIELDS:
+            continue
+
+        # Per-endpoint allowlist, when supplied
+        if allowed_fields is not None and arg not in allowed_fields:
             continue
 
         # Only include valid model fields
@@ -195,15 +287,25 @@ def get_request_filters(model_class) -> Dict[str, Any]:
     return filters
 
 
-def get_sorting_params(default_sort: str = 'created_at', default_order: str = 'desc') -> Tuple[str, str]:
+def get_sorting_params(default_sort: str = 'created_at', default_order: str = 'desc', allowed_sort_fields=None) -> Tuple[str, str]:
     """
     Extract sorting parameters from request args
+
+    Args:
+        default_sort: Sort column when none (or an invalid one) is requested.
+        default_order: 'asc' or 'desc' when none (or an invalid one) is requested.
+        allowed_sort_fields: Optional allowlist of column names. When given,
+            anything else falls back to default_sort. Sorting by an arbitrary
+            model column is both a query-cost and an enumeration vector.
 
     Returns:
         Tuple of (sort_by, sort_order)
     """
     sort_by = request.args.get('sort_by', default_sort)
     sort_order = request.args.get('sort_order', default_order)
+
+    if allowed_sort_fields is not None and sort_by not in allowed_sort_fields:
+        sort_by = default_sort
 
     # Validate sort_order
     if sort_order.lower() not in ['asc', 'desc']:

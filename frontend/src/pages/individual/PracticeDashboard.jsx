@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from "react";
-import { useLocation } from "react-router-dom";
+import React, { useState, useEffect, useCallback } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getSidebarItems, verifyTokenWithServer } from "../../utils/auth";
+import { verifyTokenWithServer } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiTarget,
   FiClock,
@@ -16,20 +17,37 @@ import {
 
 export default function PracticeDashboard() {
   const role = typeof window !== "undefined" ? localStorage.getItem("authRole") : null;
-  const plan = typeof window !== "undefined" ? localStorage.getItem("authPlan") : null;
-  const sidebarItems = getSidebarItems(role, plan);
   const [duration, setDuration] = useState(15);
   const [title, setTitle] = useState("Practice Interview");
   const [type, setType] = useState("text");
+  const [agents, setAgents] = useState([]);
+  const [agentsLoading, setAgentsLoading] = useState(true);
+  const [agentsError, setAgentsError] = useState("");
   const location = useLocation();
   const [user, setUser] = useState(null);
+  const navigate = useNavigate();
+
+  const agentsUrl = "/api/practice-ai-agents";
+
+  const loadAgents = useCallback(async () => {
+    setAgentsLoading(true);
+    setAgentsError("");
+    try {
+      setAgents(await api.get(agentsUrl));
+    } catch (err) {
+      setAgentsError(err.message || "Could not load practice agents");
+    } finally {
+      setAgentsLoading(false);
+    }
+  }, [agentsUrl]);
 
   useEffect(() => {
     (async () => {
       const me = await verifyTokenWithServer();
       setUser(me);
+      await loadAgents();
     })();
-  }, []);
+  }, [loadAgents]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -39,12 +57,33 @@ export default function PracticeDashboard() {
     if (preDuration) setDuration(Math.max(15, parseInt(preDuration, 10) || 15));
   }, [location.search]);
 
-  const startPractice = async () => {
-    alert("Practice sessions are coming soon. Stay tuned!");
-  };
+  const startPractice = useCallback(async () => {
+    let agent = agents[0];
+    if (!agent) {
+      try {
+        agent = await api.post(agentsUrl, {
+          name: "Practice Interviewer",
+          industry: "General",
+        });
+        setAgents((prev) => [...prev, agent]);
+      } catch (err) {
+        setAgentsError(err.message || "Create a practice AI agent before starting a session.");
+        return;
+      }
+    }
+
+    try {
+      const data = await api.post(
+        `/api/practice-ai-agents/${agent.id}/schedule-practice`
+      );
+      navigate(`/in/practice/${data.id}`);
+    } catch (err) {
+      setAgentsError(err.message || "Could not start practice session.");
+    }
+  }, [agents, agentsUrl, navigate]);
 
   return (
-    <DashboardLayout sidebarItems={sidebarItems}>
+    <DashboardLayout >
       {/* Hero */}
       <div className="relative overflow-hidden rounded-2xl bg-gray-900 text-white mb-6">
         <div className="absolute inset-0 bg-gradient-to-br from-blue-600/20 via-transparent to-indigo-600/20" />
@@ -138,10 +177,15 @@ export default function PracticeDashboard() {
             </div>
 
             <div className="mt-6 flex flex-col sm:flex-row gap-3">
-              <button onClick={startPractice} disabled className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-gray-900 text-white text-sm font-medium opacity-60 cursor-not-allowed">
+              <button onClick={startPractice} disabled={agentsLoading} className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed">
                 <FiPlay className="w-4 h-4" /> Start practice
               </button>
-              <span className="inline-flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2"><FiAlertCircle className="w-3.5 h-3.5" /> Coming soon — button will be enabled at launch</span>
+              {agentsError && (
+                <span className="inline-flex items-center gap-1.5 text-red-700 bg-red-50 border border-red-200 px-3 py-2"><FiAlertCircle className="w-3.5 h-3.5" /> {agentsError}</span>
+              )}
+              {!agentsLoading && agents.length === 0 && (
+                <span className="inline-flex items-center gap-1.5 text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2"><FiAlertCircle className="w-3.5 h-3.5" /> Creating a default agent when you start</span>
+              )}
             </div>
 
             {user && (

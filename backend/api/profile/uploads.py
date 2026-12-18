@@ -1,8 +1,9 @@
 from flask import request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from .. import api_bp
+from ...utils.timezone_utils import utc_now_iso, utc_iso
 from ...extensions import db
-from ...models import User, Experience, Education, Skill, Project, Publication, ProfileSection, Award, Certification, Language, VolunteerExperience, Reference, HobbyInterest, ProfessionalMembership, Patent, CourseTraining, SocialMediaLink, KeyAchievement, Conference, SpeakingEngagement, License, TeamMember
+from ...models import User, Experience, Education, Skill, Project, Publication, ProfileSection, Award, Certification, Language, VolunteerExperience, Reference, HobbyInterest, ProfessionalMembership, Patent, CourseTraining, SocialMediaLink, KeyAchievement, Conference, SpeakingEngagement, License, TeamMember, Application, Post, Interview
 from sqlalchemy.orm import joinedload
 from sqlalchemy import desc
 import os
@@ -66,11 +67,40 @@ def get_user_profile(user_id):
             is_team_member = True  # User viewing their own profile
         else:
             # For organization users accessing other users' profiles (for hiring purposes)
+            # Security: require an Application or Interview relationship with one
+            # of the caller's managed orgs (same rule as GET /users/<id>/full-profile).
+            # Without this, any org account could harvest any candidate's PII.
             if current_user.organization_id and current_user.role == 'organization':
                 # Organization users can view any individual user's profile for hiring
                 target_user = User.query.options(joinedload(User.organization)).filter_by(id=user_id, role='individual').first()
                 if not target_user:
                     return jsonify({'error': 'User not found'}), 404
+
+                managed_ids = set()
+                if current_user.organization_id:
+                    managed_ids.add(current_user.organization_id)
+                for tm in TeamMember.query.filter_by(user_id=current_user_id_int).all():
+                    managed_ids.add(tm.organization_id)
+
+                related = False
+                if managed_ids:
+                    related = (
+                        Application.query.join(Post, Application.post_id == Post.id)
+                        .filter(
+                            Application.user_id == user_id,
+                            Post.organization_id.in_(managed_ids),
+                        )
+                        .first()
+                        is not None
+                    ) or (
+                        Interview.query.filter(
+                            Interview.user_id == user_id,
+                            Interview.organization_id.in_(managed_ids),
+                        ).first()
+                        is not None
+                    )
+                if not related:
+                    return jsonify({'error': 'Forbidden'}), 403
 
                 # Check if target user is a formal team member in the organization
                 target_team_member = TeamMember.query.options(joinedload(TeamMember.organization), joinedload(TeamMember.user)).filter_by(
@@ -157,17 +187,16 @@ def get_user_profile(user_id):
                     'viewer_id': current_user.id,
                     'viewer_org_id': current_user.organization_id,
                     'target_user_id': target_user.id,
-                    'timestamp': datetime.utcnow().isoformat()
+                    'timestamp': utc_now_iso()
                 })
             except Exception as e:
                 print(f"Failed to create profile view notification: {e}")
 
         return jsonify(profile_data), 200
-    except Exception as e:
+    except Exception:
         import traceback
-        print(f"Error in get_user_profile: {str(e)}")
-        print(traceback.format_exc())
-        return jsonify({'error': f'Internal server error: {str(e)}'}), 500
+        traceback.print_exc()
+        return jsonify({'error': 'Internal Server Error'}), 500
 
 # Profile Picture Upload endpoint
 @api_bp.route('/profile/upload-profile-picture', methods=['POST'])
@@ -177,7 +206,7 @@ def upload_profile_picture():
     user_id = int(get_jwt_identity())
     try:
         user_id_int = int(user_id)
-        user = User.query.get(user_id_int)
+        user = db.session.get(User, user_id_int)
     except (ValueError, TypeError):
         return jsonify({"error": "invalid user identity"}), 400
 
@@ -192,20 +221,15 @@ def upload_profile_picture():
     if file.filename == '':
         return jsonify({'error': 'No file selected'}), 400
 
-    # Validate file type, size, and magic bytes (blocks polyglot/renamed files)
-    valid, ext_or_error = _validate_image_upload(file)
-    if not valid:
-        return jsonify({'error': ext_or_error}), 400
-    unique_filename = f"user_{user_id_int}_profile.{ext_or_error}"
-
-    # Save file (create the directory on fresh clones/containers)
-    upload_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'uploads', 'profile_pictures')
-    os.makedirs(upload_dir, exist_ok=True)
-    upload_path = os.path.join(upload_dir, unique_filename)
-    file.save(upload_path)
+    # Validate, re-encode (strips EXIF/GPS) and store under an opaque name.
+    from ...utils.uploads import store_upload
+    try:
+        relative_path = store_upload(file, "profile_pictures", kind="image")
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
 
     # Update user profile picture path
-    profile_picture_url = f"/uploads/profile_pictures/{unique_filename}"
+    profile_picture_url = f"/uploads/{relative_path}"
     user.profile_picture = profile_picture_url
     try:
         db.session.commit()
@@ -214,7 +238,7 @@ def upload_profile_picture():
         kafka.emit_event('profile_picture_updated', {
             'user_id': user_id_int,
             'profile_picture_url': profile_picture_url,
-            'timestamp': datetime.utcnow().isoformat()
+            'timestamp': utc_now_iso()
         })
         
         return jsonify({
@@ -234,7 +258,7 @@ def upload_banner():
     user_id = int(get_jwt_identity())
     try:
         user_id_int = int(user_id)
-        user = User.query.get(user_id_int)
+        user = db.session.get(User, user_id_int)
     except (ValueError, TypeError):
         return jsonify({"error": "invalid user identity"}), 400
 
@@ -249,23 +273,15 @@ def upload_banner():
     if file.filename == '':
         return jsonify({'error': 'No file selected'}), 400
 
-    # Validate file type, size, and magic bytes (blocks polyglot/renamed files)
-    valid, ext_or_error = _validate_image_upload(file)
-    if not valid:
-        return jsonify({'error': ext_or_error}), 400
-    unique_filename = f"user_{user_id_int}_banner.{ext_or_error}"
-
-    # Create banners directory if it doesn't exist
-    banners_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'uploads', 'banners')
-    if not os.path.exists(banners_dir):
-        os.makedirs(banners_dir)
-
-    # Save file
-    upload_path = os.path.join(banners_dir, unique_filename)
-    file.save(upload_path)
+    # Validate, re-encode (strips EXIF/GPS) and store under an opaque name.
+    from ...utils.uploads import store_upload
+    try:
+        relative_path = store_upload(file, "banners", kind="image")
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
 
     # Update user banner path
-    banner_url = f"/uploads/banners/{unique_filename}"
+    banner_url = f"/uploads/{relative_path}"
     user.banner = banner_url
     try:
         db.session.commit()
@@ -274,7 +290,7 @@ def upload_banner():
         kafka.emit_event('profile_banner_updated', {
             'user_id': user_id_int,
             'banner_url': banner_url,
-            'timestamp': datetime.utcnow().isoformat()
+            'timestamp': utc_now_iso()
         })
         
         return jsonify({

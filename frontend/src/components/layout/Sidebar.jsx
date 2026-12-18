@@ -1,168 +1,106 @@
-import { useLocation, useNavigate } from "react-router-dom";
-import { FiMenu } from "react-icons/fi";
-import SignOutButton from "../ui/SignOutButton";
+import { Link, useLocation } from "react-router-dom";
+import {
+  Home,
+  Briefcase,
+  Users,
+  Compass,
+  Video,
+  User,
+  Share2,
+  Bell,
+  Moon,
+  Sun,
+  Monitor,
+} from "lucide-react";
+import { useTheme } from "../theme/ThemeContext";
+import MotionIcon from "../motion/MotionIcon";
+import useActiveRail from "./useActiveRail";
+import { sidebarShellClass, navRailClass, navItemClass, navIconClass } from "./navStyles";
 
-export default function Sidebar({ open, toggleSidebar, items = [] }) {
-  const location = useLocation();
-  const navigate = useNavigate();
+const nav = [
+  { to: "/feed", label: "Feed", icon: Home },
+  { to: "/in/jobs", label: "Jobs", icon: Briefcase },
+  { to: "/in/network", label: "Network", icon: Users },
+  { to: "/in/coaching", label: "Coaching", icon: Compass },
+  { to: "/in/interviews", label: "Interviews", icon: Video },
+  { to: "/in/profile", label: "Profile", icon: User },
+  { to: "/in/shareable-profiles", label: "Shareable profiles", icon: Share2 },
+  { to: "/notifications", label: "Notifications", icon: Bell },
+];
 
-  const mainItems = items.filter((i) => i.section === "main");
-  const interviewItems = items.filter((i) => i.section === "interviews");
-  const jobItems = items.filter((i) => i.section === "jobs");
-  const activityItems = items.filter((i) => i.section === "activity");
-  const aiItems = items.filter((i) => i.section === "ai");
-  const proItems = items.filter((i) => i.section === "pro");
-  const candidateItems = items.filter((i) => i.section === "candidates");
-  const bottomItems = items.filter((i) => i.section === "bottom");
-  const settingsItem = bottomItems.find((i) => i.name === "Settings");
-  const signOutItem = bottomItems.find((i) => i.name === "Sign Out");
+export function isActivePath(pathname, to) {
+  if (to === "/feed") return pathname === "/feed" || pathname.startsWith("/feed/");
+  if (to === "/in/jobs") return pathname.startsWith("/in/jobs");
+  if (to === "/in/network") return pathname.startsWith("/in/network");
+  if (to === "/in/coaching") return pathname.startsWith("/in/coaching");
+  if (to === "/in/interviews") return pathname.startsWith("/in/interviews");
+  if (to === "/notifications") return pathname.startsWith("/notifications");
+  return pathname === to;
+}
 
-  const isActive = (link) => location.pathname === link;
-
-  const handleNavClick = (item) => {
-    navigate(item.link);
-    if (open) toggleSidebar();
-  };
-
-  const NavItem = ({ item }) => {
-    const active = isActive(item.link);
-    return (
-      <li>
-        <button
-          onClick={() => handleNavClick(item)}
-          className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
-            active
-              ? "bg-blue-600 text-white"
-              : "text-gray-700 hover:bg-gray-100"
-          }`}
-        >
-          <item.icon
-            className={`w-5 h-5 shrink-0 ${active ? "text-white" : "text-gray-400"}`}
-          />
-          <span>{item.name}</span>
-        </button>
-      </li>
-    );
-  };
-
-  const Section = ({ children }) => {
-    if (!children || children.length === 0) return null;
-    return (
-      <ul className="space-y-0.5">
-        {children.map((item) => (
-          <NavItem key={item.name} item={item} />
-        ))}
-      </ul>
-    );
-  };
-
-  const Separator = () => (
-    <div className="border-t border-gray-200 my-3" />
-  );
+export function Sidebar() {
+  const { pathname } = useLocation();
+  const { theme, cycleTheme } = useTheme();
+  const { containerRef, rail } = useActiveRail(pathname);
+  const ThemeIcon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
 
   return (
-    <>
-      {/* Mobile hamburger */}
-      <button
-        onClick={toggleSidebar}
-        className="md:hidden fixed top-4 left-4 z-30 p-2 rounded-lg bg-white shadow-md border border-gray-200"
-      >
-        <FiMenu className="h-5 w-5 text-gray-600" />
-      </button>
+    <aside className={sidebarShellClass}>
+      <div className="flex h-14 shrink-0 items-center px-1">
+        <Link to="/feed" className="text-base font-bold tracking-tight text-brand-text hover:opacity-90 transition-opacity">
+          RecruAI
+        </Link>
+      </div>
 
-      {/* Mobile overlay */}
-      {open && (
-        <div
-          className="fixed inset-0 bg-black/40 z-40 md:hidden"
-          onClick={toggleSidebar}
-        />
-      )}
-
-      {/* Sidebar */}
-      <aside
-        className={`fixed md:relative inset-y-0 left-0 z-40 w-64 md:w-64 md:shrink-0 bg-white border-r border-gray-200 transform ${
-          open ? "translate-x-0" : "-translate-x-full"
-        } md:translate-x-0 transition-transform duration-200 ease-in-out h-screen flex flex-col`}
-      >
-        {/* Brand */}
-        <div className="px-5 py-5 flex items-center gap-2.5">
-          <img
-            src="/mentee-logo.png"
-            alt="MenteE Logo"
-            className="w-8 h-8 rounded-lg object-contain"
-          />
-          <span className="text-lg font-bold text-gray-900">RecruAI</span>
-        </div>
-
-
-
-        {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto px-3 py-2">
-          <Section>{mainItems}</Section>
-
-          {interviewItems.length > 0 && (
-            <>
-              <Separator />
-              <Section>{interviewItems}</Section>
-            </>
-          )}
-
-          {jobItems.length > 0 && (
-            <>
-              <Separator />
-              <Section>{jobItems}</Section>
-            </>
-          )}
-
-          {candidateItems.length > 0 && (
-            <>
-              <Separator />
-              <Section>{candidateItems}</Section>
-            </>
-          )}
-
-          {activityItems.length > 0 && (
-            <>
-              <Separator />
-              <Section>{activityItems}</Section>
-            </>
-          )}
-
-          {proItems.length > 0 && (
-            <>
-              <Separator />
-              <Section>{proItems}</Section>
-            </>
-          )}
-
-          {aiItems.length > 0 && (
-            <>
-              <Separator />
-              <Section>{aiItems}</Section>
-            </>
-          )}
-        </nav>
-
-        {/* Bottom section - Settings & Sign Out */}
-        <div className="px-3 py-3 border-t border-gray-200">
-          {settingsItem && (
-            <button
-              onClick={() => handleNavClick(settingsItem)}
-              className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
-                isActive(settingsItem.link)
-                  ? "bg-blue-600 text-white"
-                  : "text-gray-700 hover:bg-gray-100"
-              }`}
+      <nav aria-label="Primary" ref={containerRef} className="relative mt-2 flex flex-col gap-0.5">
+        <span aria-hidden className={navRailClass} style={rail} />
+        {nav.map((item) => {
+          const active = isActivePath(pathname, item.to);
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              data-nav-active={active ? "true" : undefined}
+              aria-current={active ? "page" : undefined}
+              className={navItemClass(active)}
             >
-              <settingsItem.icon
-                className={`w-5 h-5 shrink-0 ${isActive(settingsItem.link) ? "text-white" : "text-gray-400"}`}
+              <MotionIcon
+                icon={item.icon}
+                active={active}
+                size={16}
+                className={navIconClass(active)}
+                strokeWidth={active ? 2 : 1.75}
               />
-              <span>Settings</span>
-            </button>
-          )}
-          {signOutItem && <SignOutButton variant="sidebar" />}
+              <span className="truncate">{item.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
+      <div className="mt-auto flex flex-col gap-3 pt-6 border-t border-line/60">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-500 px-1">
+          <Link to="/blog" className="t-min inline-flex items-center hover:text-ink transition-colors">Blog</Link>
+          <span aria-hidden className="text-gray-300 dark:text-gray-600">•</span>
+          <Link to="/careers" className="t-min inline-flex items-center hover:text-ink transition-colors">Careers</Link>
+          <span aria-hidden className="text-gray-300 dark:text-gray-600">•</span>
+          <Link to="/contact" className="t-min inline-flex items-center hover:text-ink transition-colors">Support</Link>
+          <span aria-hidden className="text-gray-300 dark:text-gray-600">•</span>
+          <Link to="/terms" className="t-min inline-flex items-center hover:text-ink transition-colors">Legal</Link>
         </div>
-      </aside>
-    </>
+
+        <button
+          type="button"
+          onClick={cycleTheme}
+          className="t-min flex w-fit items-center gap-2 rounded-lg px-1.5 py-1 text-xs text-gray-500 transition-colors hover:text-ink hover:bg-gray-100/60 dark:text-gray-500 dark:hover:text-ink dark:hover:bg-gray-25/40"
+        >
+          <ThemeIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+          <span>Change {theme === "system" ? "system" : theme === "light" ? "light" : "dark"} theme</span>
+        </button>
+
+        <div className="flex flex-col gap-1 px-1">
+          <p className="text-[11px] text-gray-500 dark:text-gray-500">© 2026 RecruAI, Inc.</p>
+        </div>
+      </div>
+    </aside>
   );
 }

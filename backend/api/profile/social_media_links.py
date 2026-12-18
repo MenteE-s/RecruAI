@@ -3,6 +3,7 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from .. import api_bp
 from ...extensions import db
 from ...models import SocialMediaLink
+from ...utils.security import sanitize_url
 from sqlalchemy import desc
 
 # Social Media Link endpoints
@@ -24,17 +25,21 @@ def create_social_media_link():
     if not data or 'platform' not in data or 'url' not in data:
         return jsonify({'error': 'Missing required fields'}), 400
 
+    url = sanitize_url(data['url'])
+    if url is None:
+        return jsonify({'error': 'url must be an http(s) URL'}), 400
+
     social_media_link = SocialMediaLink(
         user_id=user_id,
         platform=data['platform'],
-        url=data['url'],
+        url=url,
         username=data.get('username')
     )
 
     db.session.add(social_media_link)
     db.session.commit()
 
-    return jsonify({'message': 'Social media link created successfully', 'social_media_link': social_media_link.to_dict()}), 20100
+    return jsonify({'message': 'Social media link created successfully', 'social_media_link': social_media_link.to_dict()}), 201
 
 @api_bp.route('/profile/social-media-links/<int:sml_id>', methods=['PUT'])
 @jwt_required()
@@ -46,9 +51,16 @@ def update_social_media_link(sml_id):
     if not social_media_link:
         return jsonify({'error': 'Social media link not found'}), 404
 
-    data = request.get_json()
+    data = request.get_json() or {}
+    if 'url' in data:
+        url = sanitize_url(data['url'])
+        if url is None:
+            return jsonify({'error': 'url must be an http(s) URL'}), 400
+        social_media_link.url = url
     for key, value in data.items():
-        if hasattr(social_media_link, key):
+        if key == 'url':
+            continue
+        if key not in ('id', 'user_id', 'created_at', 'updated_at', 'organization_id') and hasattr(social_media_link, key):
             setattr(social_media_link, key, value)
 
     db.session.commit()

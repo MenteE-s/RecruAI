@@ -2,13 +2,8 @@ import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import OrganizationNavbar from "../../components/layout/OrganizationNavbar";
-import Card from "../../components/ui/Card";
-import {
-  getSidebarItems,
-  getBackendUrl,
-  getUploadUrl,
-  getAuthHeaders,
-} from "../../utils/auth";
+import { getUploadUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiArrowLeft,
   FiBriefcase,
@@ -28,11 +23,6 @@ import {
 export default function CandidateAnalysis() {
   const { userId } = useParams();
   const navigate = useNavigate();
-  const role =
-    typeof window !== "undefined" ? localStorage.getItem("authRole") : null;
-  const plan =
-    typeof window !== "undefined" ? localStorage.getItem("authPlan") : null;
-  const sidebarItems = getSidebarItems(role, plan);
 
   const [candidate, setCandidate] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -52,8 +42,7 @@ export default function CandidateAnalysis() {
       if (!userId) {
         // No candidate selected - just load org context for job selector
         try {
-          const meRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-          if (meRes.ok) setOrgId((await meRes.json()).user?.organization_id);
+          setOrgId((await api.get("/api/auth/me")).user?.organization_id);
         } catch {}
         setLoading(false);
         return;
@@ -61,23 +50,9 @@ export default function CandidateAnalysis() {
       setLoading(true);
       setError(null);
       try {
-        const meRes = await fetch(`${getBackendUrl()}/api/auth/me`, {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        });
-        if (!meRes.ok) throw new Error("Auth error");
-        const meData = await meRes.json();
+        const meData = await api.get("/api/auth/me");
         setOrgId(meData.user?.organization_id);
-
-        const profileRes = await fetch(
-          `${getBackendUrl()}/api/recommendations/candidate/${userId}`,
-          { credentials: "include", headers: getAuthHeaders() }
-        );
-        if (profileRes.ok) {
-          setCandidate(await profileRes.json());
-        } else {
-          throw new Error("Candidate not found");
-        }
+        setCandidate(await api.get(`/api/recommendations/candidate/${userId}`));
       } catch (err) {
         setError(err.message);
       } finally {
@@ -91,19 +66,14 @@ export default function CandidateAnalysis() {
     if (!orgId || jobsList.length > 0) return;
     setJobsLoading(true);
     try {
-      const res = await fetch(
-        `${getBackendUrl()}/api/organizations/${orgId}/posts`,
-        { credentials: "include", headers: getAuthHeaders() }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        setJobsList(Array.isArray(data) ? data : []);
-      }
+      const data = await api.get(`/api/organizations/${orgId}/posts`);
+      setJobsList(Array.isArray(data) ? data : []);
     } catch {
       // silently fail
     } finally {
       setJobsLoading(false);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orgId]);
 
   useEffect(() => {
@@ -116,26 +86,16 @@ export default function CandidateAnalysis() {
     setCompareError(null);
     setComparison(null);
     try {
-      const res = await fetch(
-        `${getBackendUrl()}/api/recommendations/compare`,
-        {
-          method: "POST",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-            ...getAuthHeaders(),
-          },
-          body: JSON.stringify({ candidate_id: userId, job_id: selectedJobId }),
-        }
+      setComparison(
+        await api.post("/api/recommendations/compare", {
+          candidate_id: userId,
+          job_id: selectedJobId,
+        })
       );
-      if (res.ok) {
-        setComparison(await res.json());
-      } else {
-        const errData = await res.json().catch(() => ({}));
-        setCompareError(errData.error || "Compare failed");
-      }
-    } catch {
-      setCompareError("Network error. Try again.");
+    } catch (err) {
+      setCompareError(
+        err.status === 0 ? "Network error. Try again." : err.message || "Compare failed"
+      );
     } finally {
       setComparing(false);
     }
@@ -144,9 +104,7 @@ export default function CandidateAnalysis() {
   if (loading) {
     return (
       <DashboardLayout
-        NavbarComponent={OrganizationNavbar}
-        sidebarItems={sidebarItems}
-      >
+        NavbarComponent={OrganizationNavbar}>
         <div className="flex justify-center items-center py-20">
           <div className="text-center animate-pulse">
             <div className="w-8 h-8 mx-auto mb-4 rounded-full bg-gray-300" />
@@ -159,7 +117,7 @@ export default function CandidateAnalysis() {
 
   if (!userId) {
     return (
-      <DashboardLayout sidebarItems={sidebarItems}>
+      <DashboardLayout >
         <div className="space-y-6">
           <div className="relative overflow-hidden rounded-2xl bg-gray-900 text-white">
             <div className="absolute inset-0 bg-gradient-to-br from-blue-600/20 via-transparent to-indigo-600/20" />
@@ -167,7 +125,7 @@ export default function CandidateAnalysis() {
             <div className="relative p-6 md:p-8">
               <h1 className="text-2xl md:text-3xl font-bold">Candidate analysis</h1>
               <p className="text-gray-300 mt-2 max-w-xl text-sm">Select a candidate from Hire to see AI-powered skill comparison.</p>
-              <button onClick={() => navigate("/organization/hire")} className="mt-4 inline-flex items-center gap-2 px-5 py-2.5 bg-white text-gray-900 text-sm font-medium hover:bg-gray-100">
+              <button onClick={() => navigate("/org/hire")} className="mt-4 inline-flex items-center gap-2 px-5 py-2.5 bg-white text-gray-900 text-sm font-medium hover:bg-gray-100">
                 <FiBriefcase className="w-4 h-4" /> Go to Hire People
               </button>
             </div>
@@ -176,7 +134,7 @@ export default function CandidateAnalysis() {
             <div className="w-14 h-14 bg-gray-100 flex items-center justify-center mx-auto mb-4"><FiBriefcase className="w-7 h-7 text-gray-400" /></div>
             <h3 className="text-lg font-semibold text-gray-900">No candidate selected</h3>
             <p className="text-sm text-gray-500 mt-1 max-w-md mx-auto">Go to <span className="font-medium text-gray-700">Hire People</span>, search for a candidate, and click the briefcase icon to view their analysis. Or open <span className="font-mono text-xs bg-gray-100 border border-gray-200 px-1.5 py-0.5">/organization/candidate-analysis/:userId</span> directly.</p>
-            <button onClick={() => navigate("/organization/hire")} className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700">Browse candidates</button>
+            <button onClick={() => navigate("/org/hire")} className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700">Browse candidates</button>
           </div>
         </div>
       </DashboardLayout>
@@ -185,7 +143,7 @@ export default function CandidateAnalysis() {
 
   if (error || !candidate) {
     return (
-      <DashboardLayout sidebarItems={sidebarItems}>
+      <DashboardLayout >
         <div className="p-4 md:p-8">
           <div className="rounded-2xl p-6 bg-white border border-gray-200 shadow-sm">
             <div className="text-center py-12">
@@ -195,7 +153,7 @@ export default function CandidateAnalysis() {
               <h3 className="text-lg font-semibold text-gray-900 mb-2">Candidate Not Found</h3>
               <p className="text-gray-500 text-sm mb-6">{error}</p>
               <button
-                onClick={() => navigate("/organization/hire")}
+                onClick={() => navigate("/org/hire")}
                 className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors"
               >
                 Back to Hire People
@@ -212,9 +170,7 @@ export default function CandidateAnalysis() {
 
   return (
     <DashboardLayout
-      NavbarComponent={OrganizationNavbar}
-      sidebarItems={sidebarItems}
-    >
+      NavbarComponent={OrganizationNavbar}>
       <div className="space-y-6">
         {/* Hero */}
         <div className="relative overflow-hidden rounded-2xl bg-gray-900 text-white">
@@ -223,13 +179,13 @@ export default function CandidateAnalysis() {
           <div className="relative p-6 md:p-8">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
               <div>
-                <button onClick={() => navigate("/organization/hire")} className="inline-flex items-center gap-1.5 text-sm text-blue-200 hover:text-white mb-2">
+                <button onClick={() => navigate("/org/hire")} className="inline-flex items-center gap-1.5 text-sm text-blue-200 hover:text-white mb-2">
                   <FiArrowLeft className="w-4 h-4" /> Back to hire
                 </button>
                 <h1 className="text-2xl md:text-3xl font-bold">Candidate analysis</h1>
                 <p className="text-gray-300 mt-1 text-sm max-w-xl">AI-powered comparison of candidate skills vs job requirements.</p>
               </div>
-              <button onClick={() => navigate(`/organization/user/${userId}`)} className="inline-flex items-center gap-2 px-5 py-2.5 bg-white text-gray-900 text-sm font-medium hover:bg-gray-100 self-start md:self-auto">
+              <button onClick={() => navigate(`/org/user/${userId}`)} className="inline-flex items-center gap-2 px-5 py-2.5 bg-white text-gray-900 text-sm font-medium hover:bg-gray-100 self-start md:self-auto">
                 <FiExternalLink className="w-4 h-4" /> View full profile
               </button>
             </div>
@@ -258,8 +214,8 @@ export default function CandidateAnalysis() {
                   {candidate.name || "Anonymous"}
                 </h1>
                 <p className="text-green-100 text-sm mt-1">
-                  {candidate.current_position || "No current position"}
-                  {candidate.current_company && ` at ${candidate.current_company}`}
+                  {candidate.headline || candidate.current_position || "No current position"}
+                  {!candidate.headline && candidate.current_company && ` at ${candidate.current_company}`}
                 </p>
                 <div className="flex flex-wrap gap-2 mt-3">
                   {candidate.employment_status && (
@@ -539,8 +495,7 @@ export default function CandidateAnalysis() {
                   <span
                     className={`text-lg font-bold ${
                       matchPct >= 50 ? "text-green-600" : matchPct > 0 ? "text-yellow-600" : "text-red-600"
-                    }`}
-                  >
+                    }`}>
                     {matchPct.toFixed(0)}%
                   </span>
                 </div>

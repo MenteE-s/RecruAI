@@ -4,8 +4,9 @@ import DashboardLayout from "../components/layout/DashboardLayout";
 import IndividualNavbar from "../components/layout/IndividualNavbar";
 import OrganizationNavbar from "../components/layout/OrganizationNavbar";
 import Card from "../components/ui/Card";
-import { getSidebarItems, getBackendUrl } from "../utils/auth";
-import { formatDateTime } from "../utils/timezone";
+import { getBackendUrl } from "../utils/auth";
+import { api } from "../utils/apiClient";
+import DualTime from "../components/ui/DualTime";
 
 const InterviewAnalysis = () => {
   const { interviewId } = useParams();
@@ -24,13 +25,11 @@ const InterviewAnalysis = () => {
 
   // Get user role and determine navbar
   const userRole = localStorage.getItem("authRole");
-  const userPlan = localStorage.getItem("authPlan");
-  const sidebarItems = getSidebarItems(userRole, userPlan);
-
   useEffect(() => {
     if (interviewId) {
       fetchInterviewData();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [interviewId]);
 
   const fetchInterviewData = async () => {
@@ -38,37 +37,19 @@ const InterviewAnalysis = () => {
       setLoading(true);
 
       // Fetch interview details
-      const interviewResponse = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}`,
-        {
-          credentials: "include",
-        }
-      );
-
-      if (!interviewResponse.ok) {
-        throw new Error("Failed to fetch interview");
-      }
-
-      const interviewData = await interviewResponse.json();
+      const interviewData = await api.get(`/api/interviews/${interviewId}`);
       setInterview(interviewData);
 
       // Fetch analysis if interview is completed
       if (interviewData.status === "completed") {
         try {
-          const analysisResponse = await fetch(
-            `${getBackendUrl()}/api/interviews/${interviewId}/analysis`,
-            {
-              credentials: "include",
-            }
+          const analysisData = await api.get(
+            `/api/interviews/${interviewId}/analysis`
           );
-
-          if (analysisResponse.ok) {
-            const analysisData = await analysisResponse.json();
-            if (analysisData && !analysisData.error) {
-              setAnalysis(analysisData);
-            } else {
-              setAnalysis(null);
-            }
+          if (analysisData && !analysisData.error) {
+            setAnalysis(analysisData);
+          } else {
+            setAnalysis(null);
           }
         } catch (analysisError) {
           console.log("Analysis not available yet");
@@ -76,15 +57,10 @@ const InterviewAnalysis = () => {
       }
 
       // Fetch messages
-      const conversationResponse = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}/conversation`,
-        {
-          credentials: "include",
-        }
-      );
-
-      if (conversationResponse.ok) {
-        const conversationData = await conversationResponse.json();
+      try {
+        const conversationData = await api.get(
+          `/api/interviews/${interviewId}/conversation`
+        );
         const transcript = (conversationData?.conversation || []).map((m) => ({
           id: m.id,
           content: m.content,
@@ -95,6 +71,8 @@ const InterviewAnalysis = () => {
           },
         }));
         setMessages(transcript);
+      } catch {
+        // No transcript yet; the analysis view still works.
       }
     } catch (error) {
       console.error("Error fetching interview data:", error);
@@ -109,21 +87,10 @@ const InterviewAnalysis = () => {
 
     setGeneratingAnalysis(true);
     try {
-      const response = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}/analyze?force=true`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-        }
+      const result = await api.post(
+        `/api/interviews/${interviewId}/analyze?force=true`
       );
-
-      if (response.ok) {
-        const result = await response.json();
-        setAnalysis(result.analysis);
-      } else {
-        throw new Error("Failed to generate analysis");
-      }
+      setAnalysis(result.analysis);
     } catch (error) {
       console.error("Error generating analysis:", error);
       setError("Failed to generate analysis");
@@ -148,12 +115,10 @@ const InterviewAnalysis = () => {
       <DashboardLayout
         NavbarComponent={
           userRole === "organization" ? OrganizationNavbar : IndividualNavbar
-        }
-        sidebarItems={sidebarItems}
-      >
-        <div className="flex justify-center items-center py-12">
+        }>
+        <div className="flex justify-center items-center py-8">
           <div className="text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-3"></div>
             <p className="text-gray-600">Loading interview analysis...</p>
           </div>
         </div>
@@ -166,18 +131,16 @@ const InterviewAnalysis = () => {
       <DashboardLayout
         NavbarComponent={
           userRole === "organization" ? OrganizationNavbar : IndividualNavbar
-        }
-        sidebarItems={sidebarItems}
-      >
-        <div className="max-w-4xl mx-auto p-6">
-          <div className="bg-red-50 border border-red-200 rounded-lg p-6 text-center">
-            <div className="text-red-500 text-4xl mb-4">⚠️</div>
-            <h2 className="text-xl font-semibold text-red-800 mb-2">
+        }>
+        <div className="max-w-4xl mx-auto p-4">
+          <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-center">
+            <div className="text-red-500 text-3xl mb-3">⚠️</div>
+            <h2 className="text-lg font-semibold text-red-800 mb-2">
               {error || "Interview not found"}
             </h2>
             <button
-              onClick={() => navigate("/dashboard")}
-              className="mt-4 px-6 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700"
+              onClick={() => navigate("/feed")}
+              className="mt-3 px-5 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700"
             >
               Return to Dashboard
             </button>
@@ -191,21 +154,18 @@ const InterviewAnalysis = () => {
     <DashboardLayout
       NavbarComponent={
         userRole === "organization" ? OrganizationNavbar : IndividualNavbar
-      }
-      sidebarItems={sidebarItems}
-    >
-      <div className="max-w-6xl mx-auto p-6 space-y-6">
+      }>
+      <div className="max-w-6xl mx-auto p-4 space-y-4">
         {/* Header */}
         <div
-          className={`rounded-xl p-6 text-white ${
+          className={`rounded-xl p-4 text-white ${
             userRole === "organization"
               ? "bg-gradient-to-br from-yellow-600/90 via-amber-600/80 to-purple-700/70"
               : "bg-gradient-to-br from-indigo-600/90 via-purple-600/80 to-cyan-700/70"
-          }`}
-        >
+          }`}>
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-2xl font-bold mb-2">Interview Analysis</h1>
+              <h1 className="text-xl font-bold mb-2">Interview Analysis</h1>
               <p className="text-blue-100">{interview.title}</p>
             </div>
             <div className="text-right">
@@ -217,8 +177,7 @@ const InterviewAnalysis = () => {
                     : interview.status === "cancelled"
                     ? "bg-red-500 text-white"
                     : "bg-yellow-500 text-white"
-                }`}
-              >
+                }`}>
                 {interview.status}
               </span>
             </div>
@@ -228,11 +187,17 @@ const InterviewAnalysis = () => {
         {/* Interview Overview */}
         <Card>
           <h2 className="text-xl font-semibold mb-4">Interview Overview</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <div className="text-sm text-gray-600">Date & Time</div>
               <div className="font-medium">
-                {formatDateTime(interview.scheduled_at)}
+                <DualTime
+                  value={interview.scheduled_at_iso || interview.scheduled_at}
+                  others={[
+                    { timezone: interview.organization_timezone, label: interview.organization },
+                    { timezone: interview.candidate_timezone, label: interview.user_name },
+                  ]}
+                />
               </div>
             </div>
             <div>
@@ -247,6 +212,17 @@ const InterviewAnalysis = () => {
                 {interview.interview_type} Interview
               </div>
             </div>
+            {interview.recording_url && (
+              <div className="md:col-span-3 mt-2">
+                <div className="text-sm text-gray-600 mb-1">Recording</div>
+                <video
+                  controls
+                  preload="metadata"
+                  src={`${interview.recording_url.startsWith("http") ? "" : getBackendUrl()}${interview.recording_url}`}
+                  className="w-full rounded-lg bg-black max-h-[480px]"
+                />
+              </div>
+            )}
           </div>
           {interview.post_title && (
             <div className="mt-4 pt-4 border-t">
@@ -341,8 +317,7 @@ const InterviewAnalysis = () => {
                             <span
                               className={`text-sm font-bold px-2 py-1 rounded ${getScoreColor(
                                 item.score
-                              )}`}
-                            >
+                              )}`}>
                               {item.score}/100
                             </span>
                           </div>
@@ -388,7 +363,7 @@ const InterviewAnalysis = () => {
                 </Card>
 
                 {/* Strengths and Improvements */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <Card>
                     <h2 className="text-xl font-semibold mb-4 text-green-600">
                       💪 Key Strengths
@@ -436,7 +411,7 @@ const InterviewAnalysis = () => {
                   <h2 className="text-xl font-semibold mb-4">
                     Interview Metrics
                   </h2>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+<div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div className="text-center">
                       <div className="text-2xl font-bold text-blue-600">
                         {analysis.actual_duration_minutes ||
@@ -502,14 +477,11 @@ const InterviewAnalysis = () => {
                                     "interviewer_response"
                                   ? "bg-green-100 text-green-800"
                                   : "bg-gray-100 text-gray-800"
-                              }`}
-                            >
+                              }`}>
                               {message.content}
                             </div>
                             <div className="text-xs text-gray-400 mt-1">
-                              {new Date(
-                                message.created_at
-                              ).toLocaleTimeString()}
+                              <DualTime value={message.created_at} variant="compact" showRelative={false} />
                             </div>
                           </div>
                         </div>
@@ -525,13 +497,13 @@ const InterviewAnalysis = () => {
         {/* Actions */}
         <div className="flex justify-center gap-4">
           <button
-            onClick={() => navigate(`/interviews/${interviewId}`)}
+            onClick={() => navigate(`/in/interviews/${interviewId}`)}
             className="px-6 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
           >
             Back to Details
           </button>
           <button
-            onClick={() => navigate("/dashboard")}
+            onClick={() => navigate("/feed")}
             className="px-6 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
           >
             Back to Dashboard

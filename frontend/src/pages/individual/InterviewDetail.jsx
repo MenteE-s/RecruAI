@@ -3,8 +3,9 @@ import { useParams, useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import IndividualNavbar from "../../components/layout/IndividualNavbar";
 import Card from "../../components/ui/Card";
-import { getBackendUrl, getAuthHeaders } from "../../utils/auth";
-import { formatDateTime as formatDateTimeTz } from "../../utils/timezone";
+import { getBackendUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
+import DualTime from "../../components/ui/DualTime";
 
 export default function InterviewDetail() {
   const { interviewId } = useParams();
@@ -27,25 +28,29 @@ export default function InterviewDetail() {
   const chatEndRef = useRef(null);
 
   useEffect(() => {
+    // Guard against non-numeric ids (e.g. a stale "/in/interviews/analysis"
+    // bookmark). Without this the fetch hits a 404 and shows a cryptic
+    // "Failed to fetch" error with no way forward.
+    if (!interviewId || !/^\d+$/.test(String(interviewId))) {
+      setError("Interview not found. The link looks invalid.");
+      setLoading(false);
+      return;
+    }
     const fetchInterview = async () => {
       try {
-        const response = await fetch(
-          `${getBackendUrl()}/api/interviews/${interviewId}`,
-          {
-            headers: getAuthHeaders(),
-            credentials: "include",
-          }
-        );
-
-        if (!response.ok) {
-          throw new Error("Failed to fetch interview details");
-        }
-
-        const data = await response.json();
-        setInterview(data);
+        setInterview(await api.get(`/api/interviews/${interviewId}`));
       } catch (err) {
-        console.error("Error fetching interview:", err);
-        setError(err.message);
+        if (err.status === 404) {
+          setError("Interview not found. It may have been deleted.");
+        } else if (err.status === 403) {
+          setError("You don't have access to this interview.");
+        } else if (err.status === 401) {
+          setError("Please log in to view this interview.");
+        } else if (err.status === 0) {
+          setError("Network error. Couldn't reach the server. Check your connection and try again.");
+        } else {
+          setError(err.message || "Failed to fetch interview details");
+        }
       } finally {
         setLoading(false);
       }
@@ -58,24 +63,10 @@ export default function InterviewDetail() {
     try {
       setAnalysisLoading(true);
       setAnalysisError(null);
-      const res = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}/analysis`,
-        {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        }
-      );
-
-      if (!res.ok) {
-        setAnalysis(null);
-        return;
-      }
-
-      const data = await res.json();
-      setAnalysis(data);
+      setAnalysis(await api.get(`/api/interviews/${interviewId}/analysis`));
     } catch (e) {
       setAnalysis(null);
-      setAnalysisError("Failed to load analysis.");
+      if (e.status === 0) setAnalysisError("Failed to load analysis.");
     } finally {
       setAnalysisLoading(false);
     }
@@ -85,24 +76,9 @@ export default function InterviewDetail() {
     try {
       setAnalysisGenerating(true);
       setAnalysisError(null);
-      const res = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}/analyze?force=true`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...getAuthHeaders(),
-          },
-          credentials: "include",
-        }
+      const result = await api.post(
+        `/api/interviews/${interviewId}/analyze?force=true`
       );
-
-      if (!res.ok) {
-        setAnalysisError("Failed to generate analysis.");
-        return;
-      }
-
-      const result = await res.json();
       setAnalysis(result?.analysis || null);
     } catch (e) {
       setAnalysisError("Failed to generate analysis.");
@@ -114,16 +90,8 @@ export default function InterviewDetail() {
   useEffect(() => {
     const fetchMe = async () => {
       try {
-        const res = await fetch(`${getBackendUrl()}/api/auth/me`, {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setCurrentUser(data?.user || null);
-        } else {
-          setCurrentUser(null);
-        }
+        const data = await api.get("/api/auth/me");
+        setCurrentUser(data?.user || null);
       } catch (e) {
         setCurrentUser(null);
       }
@@ -137,27 +105,14 @@ export default function InterviewDetail() {
     if (!interview) return;
     if (interview.status !== "completed") return;
     fetchAnalysis();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [interviewId, interview]);
 
   const loadConversation = async () => {
     try {
       setChatLoading(true);
       setChatError(null);
-      const res = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}/conversation`,
-        {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        }
-      );
-
-      if (!res.ok) {
-        setChatError("Failed to load chat.");
-        setChatMessages([]);
-        return;
-      }
-
-      const data = await res.json();
+      const data = await api.get(`/api/interviews/${interviewId}/conversation`);
       setChatMessages(data?.conversation || []);
     } catch (e) {
       setChatError("Failed to load chat.");
@@ -170,6 +125,7 @@ export default function InterviewDetail() {
   useEffect(() => {
     if (!interviewId) return;
     loadConversation();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [interviewId]);
 
   useEffect(() => {
@@ -184,24 +140,7 @@ export default function InterviewDetail() {
     setChatError(null);
 
     try {
-      const res = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}/chat`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...getAuthHeaders(),
-          },
-          credentials: "include",
-          body: JSON.stringify({ message }),
-        }
-      );
-
-      if (!res.ok) {
-        setChatError("Unable to send message.");
-        return;
-      }
-
+      await api.post(`/api/interviews/${interviewId}/chat`, { message });
       setChatInput("");
       await loadConversation();
     } catch (e) {
@@ -209,17 +148,6 @@ export default function InterviewDetail() {
     } finally {
       setChatSending(false);
     }
-  };
-
-  const formatDateTime = (dateString) => {
-    return formatDateTimeTz(dateString, {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      timeZoneName: "short",
-    });
   };
 
   const getStatusBadge = (status) => {
@@ -325,12 +253,18 @@ export default function InterviewDetail() {
               </div>
             </div>
           </div>
-          <div className="mt-4">
+          <div className="mt-4 flex gap-2">
             <button
-              onClick={() => navigate(-1)}
+              onClick={() => navigate("/in/interviews/history")}
               className="px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
             >
               Back to Interview History
+            </button>
+            <button
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700"
+            >
+              Retry
             </button>
           </div>
         </div>
@@ -353,7 +287,7 @@ export default function InterviewDetail() {
             </div>
             <div className="px-4 py-4 bg-gray-50 text-right sm:px-6">
               <button
-                onClick={() => navigate(-1)}
+                onClick={() => navigate("/in/interviews/history")}
                 className="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
               >
                 Back to Interview History
@@ -381,7 +315,7 @@ export default function InterviewDetail() {
           </div>
           <div className="flex space-x-3">
             <button
-              onClick={() => navigate(-1)}
+              onClick={() => navigate("/in/interviews/history")}
               className="inline-flex items-center px-4 py-2 border border-gray-300 shadow-sm text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50"
             >
               Back to History
@@ -405,13 +339,24 @@ export default function InterviewDetail() {
                       {interview.final_decision &&
                         getDecisionBadge(interview.final_decision)}
                     </div>
+                    {(interview.interview_type === "video" || interview.interview_type === "human_video") &&
+                      (interview.status === "scheduled" || interview.status === "in_progress") && (
+                      <button
+                        onClick={() => navigate(`/in/interview/${interview.id}`)}
+                        className="mt-3 inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors"
+                      >
+                        Join Interview
+                      </button>
+                    )}
                   </div>
                   <div className="text-right">
                     <p className="text-sm text-gray-500">Scheduled</p>
                     <p className="text-sm font-medium text-gray-900">
-                      {formatDateTime(
-                        interview.scheduled_at_iso || interview.scheduled_at
-                      )}
+                      <DualTime
+                        value={interview.scheduled_at_iso || interview.scheduled_at}
+                        otherTimezone={interview.organization_timezone}
+                        otherLabel={interview.organization}
+                      />
                     </p>
                     <p className="text-sm text-gray-500">
                       Duration: {interview.duration_minutes || 60} minutes
@@ -429,6 +374,23 @@ export default function InterviewDetail() {
                         {interview.feedback}
                       </p>
                     </div>
+                  </div>
+                )}
+
+                {interview.recording_url && (
+                  <div className="mt-6">
+                    <h3 className="text-sm font-medium text-gray-900 mb-2">
+                      Recording
+                    </h3>
+                    <video
+                      controls
+                      preload="metadata"
+                      src={`${interview.recording_url.startsWith("http") ? "" : getBackendUrl()}${interview.recording_url}`}
+                      className="w-full rounded-lg bg-black"
+                    />
+                    <p className="text-xs text-gray-500 mt-1">
+                      Recorded call — visible only to participants and hiring managers.
+                    </p>
                   </div>
                 )}
 
@@ -494,7 +456,7 @@ export default function InterviewDetail() {
                                 </h3>
                                 <p className="text-sm text-gray-500">
                                   {round.decided_at
-                                    ? formatDateTime(round.decided_at)
+                                    ? <DualTime value={round.decided_at} variant="compact" showRelative={false} />
                                     : "Date not available"}
                                 </p>
                               </div>
@@ -528,8 +490,7 @@ export default function InterviewDetail() {
                                         star <= round.rating
                                           ? "text-yellow-400"
                                           : "text-gray-300"
-                                      }`}
-                                    >
+                                      }`}>
                                       ★
                                     </span>
                                   ))}
@@ -572,7 +533,7 @@ export default function InterviewDetail() {
                     {analysis && (
                       <button
                         onClick={() =>
-                          navigate(`/interviews/${interviewId}/analysis`)
+                          navigate(`/in/interviews/${interviewId}/analysis`)
                         }
                         className="text-sm text-blue-600 hover:text-blue-800 hover:underline"
                       >
@@ -636,8 +597,7 @@ export default function InterviewDetail() {
                   <button
                     onClick={loadConversation}
                     className="text-sm text-blue-600 hover:text-blue-800 hover:underline"
-                    disabled={chatLoading}
-                  >
+                    disabled={chatLoading}>
                     Refresh
                   </button>
                 </div>
@@ -668,15 +628,13 @@ export default function InterviewDetail() {
                             key={msg.id}
                             className={`flex ${
                               alignRight ? "justify-end" : "justify-start"
-                            }`}
-                          >
+                            }`}>
                             <div
                               className={`max-w-[75%] px-4 py-2 rounded-2xl text-sm shadow-sm ${
                                 alignRight
                                   ? "bg-blue-600 text-white rounded-br-md"
                                   : "bg-white text-gray-900 border border-gray-200 rounded-bl-md"
-                              }`}
-                            >
+                              }`}>
                               <div className="whitespace-pre-wrap break-words">
                                 {msg.content}
                               </div>
@@ -685,11 +643,10 @@ export default function InterviewDetail() {
                                   alignRight
                                     ? "text-blue-100 text-right"
                                     : "text-gray-500"
-                                }`}
-                              >
+                                }`}>
                                 {msg.sender_name}
                                 {msg.created_at
-                                  ? ` • ${formatDateTime(msg.created_at)}`
+                                  ? <> • <DualTime value={msg.created_at} variant="compact" showRelative={false} /></>
                                   : ""}
                               </div>
                             </div>

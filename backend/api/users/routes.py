@@ -8,9 +8,10 @@ from ...models import (
     User, Experience, Education, Skill, Project, Certification,
     Award, Language, VolunteerExperience, Reference, HobbyInterest,
     ProfessionalMembership, Patent, CourseTraining, SocialMediaLink, KeyAchievement,
-    Favorite
+    Favorite, Application, Post, Interview, TeamMember
 )
-from ...utils.timezone_utils import get_timezone_list, is_valid_timezone, get_current_time_info
+from ...utils.org_permissions import HIRING_VIEW, TEAM_MANAGE, get_permitted_org_ids, has_org_permission
+from ...utils.timezone_utils import get_timezone_list, is_valid_timezone, get_current_time_info, utc_iso, utc_now_iso
 from ...utils.security import log_security_event, sanitize_input, validate_email, validate_request_size
 from ...utils.pagination import Pagination, get_pagination_params, paginated_response, apply_filters_and_sorting, get_request_filters, get_sorting_params
 from ...api.notifications.routes import create_profile_notification
@@ -41,7 +42,7 @@ def update_user_timezone(user_id):
     denied = _own_id_or_403(user_id)
     if denied:
         return denied
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
 
     try:
         payload = request.get_json()
@@ -78,8 +79,7 @@ def update_user_timezone(user_id):
             "field": "timezone",
             "value": tz,
             "message": f"User {user.name} updated their timezone to {tz}"
-        },
-        user_id=user.id
+        }
     )
 
     return jsonify({
@@ -90,9 +90,10 @@ def update_user_timezone(user_id):
 
 
 @api_bp.route("/users/<int:user_id>/current-time", methods=["GET"])
+@jwt_required()
 def get_user_current_time(user_id):
-    """Get current time information in user's timezone."""
-    user = User.query.get_or_404(user_id)
+    """Get current time information in user's timezone (auth required to prevent ID enumeration)."""
+    user = db.get_or_404(User, user_id)
     tz = user.timezone or "UTC"
     return jsonify(get_current_time_info(tz)), 200
 
@@ -100,15 +101,36 @@ def get_user_current_time(user_id):
 @api_bp.route("/users", methods=["GET"])
 @jwt_required()
 def list_users():
-    """List users with pagination, filtering, and sorting support (login required)"""
-    # Get pagination parameters
+    """List users (organization-side hiring directory).
+
+    Individuals may not dump the user directory; organization accounts and
+    team members may browse candidates.
+    """
+    try:
+        me = db.session.get(User, int(get_jwt_identity()))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid user identity"}), 400
+    if not me:
+        return jsonify({"error": "user not found"}), 404
+    if not get_permitted_org_ids(me, HIRING_VIEW) and me.role != "organization":
+        return jsonify({"error": "Forbidden: organization account required"}), 403
+    # Get pagination parameters (capped at 100 by Pagination)
     page, per_page = get_pagination_params()
+    # Cap directory pages to prevent mass scraping
+    per_page = min(per_page, 20)
 
-    # Get filters from request
-    filters = get_request_filters(User)
+    # Security: allowlist filters/sorts for hiring directory. Never expose
+    # email/phone/tokens/lockout fields as filters, sorts, or output.
+    ALLOWED_FILTERS = {"name", "headline", "location", "role", "employment_status"}
+    ALLOWED_SORTS = {"name", "created_at", "headline"}
 
-    # Get sorting parameters
-    sort_by, sort_order = get_sorting_params(default_sort='created_at')
+    filters = get_request_filters(User, allowed_fields=ALLOWED_FILTERS)
+    # Force candidate-only view
+    filters["role"] = "individual"
+
+    sort_by, sort_order = get_sorting_params(
+        default_sort='created_at', allowed_sort_fields=ALLOWED_SORTS
+    )
 
     # Build base query
     query = User.query
@@ -123,8 +145,25 @@ def list_users():
     log_security_event("users_list_accessed", request.remote_addr, None,
                       details={"page": page, "per_page": per_page, "total": pagination_result['pagination']['total']})
 
-    # Return paginated response
-    return jsonify(paginated_response(pagination_result['items'], pagination_result['pagination'])), 200
+    def _directory_serializer(u):
+        return {
+            "id": u.id,
+            "name": u.name,
+            "headline": u.headline,
+            "location": u.location,
+            "role": u.role,
+            "profile_picture": u.profile_picture,
+            "employment_status": u.employment_status,
+            "current_position": u.current_position,
+            "current_company": u.current_company,
+        }
+
+    # Return paginated response with minimal DTO (no email/phone/PII)
+    return jsonify(paginated_response(
+        pagination_result['items'],
+        pagination_result['pagination'],
+        item_serializer=_directory_serializer,
+    )), 200
 
 
 @api_bp.route("/users", methods=["POST"])
@@ -144,10 +183,16 @@ def create_user():
 
     email = sanitize_input(payload.get("email", ""))
     name = sanitize_input(payload.get("name", ""))
+    role = sanitize_input(payload.get("role") or "individual") or "individual"
 
     if not email:
         log_security_event("missing_email_create_user", request.remote_addr, None)
         return jsonify({"error": "email required"}), 400
+
+    # Accounts are people only. Page access comes from a team_members row, so
+    # there is nothing to gain by asking for an "organization" role here.
+    if role != "individual":
+        return jsonify({"error": "Only individual accounts can be created. Add colleagues from your company page's team instead."}), 400
 
     # Validate email format
     if not validate_email(email):
@@ -159,7 +204,38 @@ def create_user():
         log_security_event("duplicate_user_creation_attempt", request.remote_addr, None, email=email)
         return jsonify({"error": "email already exists"}), 400
 
-    user = User(email=email, name=name)
+    # Security: never create passwordless accounts — require a password so
+    # the account cannot be claimed via OTP-only flow, and start unverified.
+    password = (payload or {}).get("password", "") or ""
+    if not password:
+        return jsonify({"error": "password required"}), 400
+    user = User(email=email, name=name, role="individual", email_verified=False)
+    try:
+        user.set_password(password)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    # Optionally attach the new person to a page the caller administers, so they
+    # show up on the team right away instead of needing a separate invite.
+    requested_org = (payload or {}).get("organization_id")
+    if requested_org is not None and requested_org != "":
+        try:
+            from flask_jwt_extended import get_jwt_identity as _gj
+            caller = db.session.get(User, int(_gj()))
+        except (TypeError, ValueError):
+            caller = None
+        try:
+            requested_org = int(requested_org)
+        except (TypeError, ValueError):
+            return jsonify({"error": "Invalid organization_id"}), 400
+        if not requested_org:
+            return jsonify({"error": "Invalid organization_id"}), 400
+        # Caller must be an Admin of the target page.
+        allowed = caller is not None and has_org_permission(
+            caller, requested_org, TEAM_MANAGE
+        )
+        if not allowed:
+            return jsonify({"error": "Forbidden for this organization"}), 403
+        user.organization_id = requested_org
     db.session.add(user)
     db.session.commit()
 
@@ -173,8 +249,7 @@ def create_user():
             "email": email,
             "name": name,
             "message": f"New user created: {name} ({email})"
-        },
-        user_id=user.id
+        }
     )
 
     return jsonify(user.to_dict()), 201
@@ -182,9 +257,41 @@ def create_user():
 
 @api_bp.route("/users/<int:user_id>/full-profile", methods=["GET"])
 @jwt_required()
-@cached("user_profile", ttl=300, key_func=lambda user_id: f"user_{user_id}")
+# Security: the view enforces a per-requester relationship check, so the
+# requester must be part of the cache key. A target-only key would serve one
+# requester's authorized response to an unrelated requester on a cache HIT
+# (the HIT path returns before the view body runs).
+@cached("user_profile", ttl=300, key_func=lambda user_id: f"{get_jwt_identity()}:user_{user_id}")
 def get_user_full_profile(user_id):
-    user = User.query.get_or_404(user_id)
+    """Full profile: the user themselves, or a hiring manager whose org has
+    an application or interview relationship with that user."""
+    try:
+        me_id = int(get_jwt_identity())
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid user identity"}), 400
+    me = db.get_or_404(User, me_id)
+    if me.id != int(user_id):
+        managed_ids = get_permitted_org_ids(me, HIRING_VIEW)
+        related = False
+        if managed_ids:
+            related = (
+                Application.query.join(Post, Application.post_id == Post.id)
+                .filter(
+                    Application.user_id == user_id,
+                    Post.organization_id.in_(managed_ids),
+                )
+                .first()
+                is not None
+            ) or (
+                Interview.query.filter(
+                    Interview.user_id == user_id,
+                    Interview.organization_id.in_(managed_ids),
+                ).first()
+                is not None
+            )
+        if not related:
+            return jsonify({"error": "Forbidden"}), 403
+    user = db.get_or_404(User, user_id)
 
     # Get all profile data
     profile_data = {
@@ -237,8 +344,7 @@ def toggle_favorite(user_id, target_user_id):
                 "target_user_id": target_user_id,
                 "favorited": False,
                 "message": "User removed from favorites"
-            },
-            user_id=user_id
+            }
         )
 
         return jsonify({
@@ -248,8 +354,8 @@ def toggle_favorite(user_id, target_user_id):
     else:
         # If favorite doesn't exist, create it (favorite)
         # Check if both users exist
-        user = User.query.get_or_404(user_id)
-        target_user = User.query.get_or_404(target_user_id)
+        user = db.get_or_404(User, user_id)
+        target_user = db.get_or_404(User, target_user_id)
         
         favorite = Favorite(
             user_id=user_id,
@@ -266,8 +372,7 @@ def toggle_favorite(user_id, target_user_id):
                 "target_user_id": target_user_id,
                 "favorited": True,
                 "message": f"User {target_user.name} added to favorites"
-            },
-            user_id=user_id
+            }
         )
 
         # Create notification for the favorited user
@@ -296,7 +401,7 @@ def get_favorites(user_id):
     denied = _own_id_or_403(user_id)
     if denied:
         return denied
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
     
     # Get pagination parameters
     page, per_page = get_pagination_params()
@@ -343,7 +448,7 @@ def join_position(user_id):
     denied = _own_id_or_403(user_id)
     if denied:
         return denied
-    user = User.query.get_or_404(user_id)
+    user = db.get_or_404(User, user_id)
 
     # Check if user is hired
     if user.employment_status != 'hired':
@@ -371,13 +476,36 @@ def join_position(user_id):
         {
             "user_id": user.id,
             "name": user.name,
-            "onboarded_date": user.onboarded_date.isoformat() if user.onboarded_date else None,
+            "onboarded_date": utc_iso(user.onboarded_date),
             "message": f"User {user.name} has successfully joined their new position"
-        },
-        user_id=user.id
+        }
     )
 
     return jsonify({
         "message": "Successfully joined position",
         "user": user.to_dict()
+    }), 200
+
+
+@api_bp.route("/users/me/referrals", methods=["GET"])
+@jwt_required()
+def get_my_referrals():
+    """List users who were referred by the current user."""
+    user_id = int(get_jwt_identity())
+    me = db.get_or_404(User, user_id)
+
+    referrals = User.query.filter_by(referred_by_user_id=user_id).order_by(User.created_at.desc()).all()
+
+    return jsonify({
+        "total": len(referrals),
+        "referrals": [
+            {
+                "id": r.id,
+                "name": r.name,
+                "email": r.email,
+                "role": r.role,
+                "created_at": utc_iso(r.created_at),
+            }
+            for r in referrals
+        ]
     }), 200

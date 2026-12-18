@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getSidebarItems, getBackendUrl, getAuthHeaders, getCurrentUserId } from "../../utils/auth";
+import { getCurrentUserId, postPath } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { formatDate } from "../../utils/timezone";
 import {
   FiBookmark,
@@ -18,10 +19,6 @@ import {
 
 export default function SavedJobs() {
   const navigate = useNavigate();
-  const role = typeof window !== "undefined" ? localStorage.getItem("authRole") : null;
-  const plan = typeof window !== "undefined" ? localStorage.getItem("authPlan") : null;
-  const sidebarItems = getSidebarItems(role, plan);
-
   const [savedJobs, setSavedJobs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [appliedJobs, setAppliedJobs] = useState(new Set());
@@ -36,13 +33,7 @@ export default function SavedJobs() {
     try {
       const userId = await getCurrentUserId();
       if (!userId) { setLoading(false); return; }
-      const response = await fetch(`${getBackendUrl()}/api/saved-jobs/user/${userId}`, {
-        headers: getAuthHeaders(),
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setSavedJobs(data);
-      }
+      setSavedJobs(await api.get(`/api/saved-jobs/user/${userId}`));
     } catch (error) {
       console.error("Error fetching saved jobs:", error);
     } finally {
@@ -54,14 +45,9 @@ export default function SavedJobs() {
     try {
       const userId = await getCurrentUserId();
       if (!userId) return;
-      const response = await fetch(`${getBackendUrl()}/api/applications/user/${userId}`, {
-        headers: getAuthHeaders(),
-      });
-      if (response.ok) {
-        const data = await response.json();
-        const applications = data.data || data;
-        setAppliedJobs(new Set(applications.map((app) => app.post_id)));
-      }
+      const data = await api.get(`/api/applications/user/${userId}`);
+      const applications = data.data || data;
+      setAppliedJobs(new Set(applications.map((app) => app.post_id)));
     } catch (error) {
       console.error("Error fetching applied jobs:", error);
     }
@@ -69,12 +55,8 @@ export default function SavedJobs() {
 
   const handleUnsaveJob = async (savedId) => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/saved-jobs/${savedId}`, {
-        method: "DELETE",
-        headers: getAuthHeaders(),
-        credentials: "include",
-      });
-      if (response.ok) setSavedJobs((prev) => prev.filter((job) => job.id !== savedId));
+      await api.del(`/api/saved-jobs/${savedId}`);
+      setSavedJobs((prev) => prev.filter((job) => job.id !== savedId));
     } catch (error) {
       console.error("Error unsaving job:", error);
     }
@@ -82,13 +64,12 @@ export default function SavedJobs() {
 
   const handleApplyJob = async (postId) => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/applications`, {
-        method: "POST",
-        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ post_id: postId, cover_letter: "", resume_url: "" }),
+      await api.post("/api/applications", {
+        post_id: postId,
+        cover_letter: "",
+        resume_url: "",
       });
-      if (response.ok) setAppliedJobs((prev) => new Set([...prev, postId]));
+      setAppliedJobs((prev) => new Set([...prev, postId]));
     } catch (error) {
       console.error("Error applying to job:", error);
     }
@@ -116,13 +97,14 @@ export default function SavedJobs() {
     });
   }, [savedJobs, search]);
 
-  const appliedSavedCount = savedJobs.filter((sj) => sj.post && appliedJobs.has(sj.post.id)).length;
-
   if (loading) {
     return (
-      <DashboardLayout sidebarItems={sidebarItems}>
-        <div className="space-y-4">
-          <div className="rounded-2xl bg-gray-900 h-44 animate-pulse" />
+      <DashboardLayout >
+        <div className="space-y-4 mt-6">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-[320px] bg-gray-200 animate-pulse rounded-lg" />
+            <div className="h-9 w-24 bg-gray-100 animate-pulse rounded" />
+          </div>
           {[1, 2, 3].map((i) => (
             <div key={i} className="bg-white border border-gray-200 p-5 animate-pulse">
               <div className="h-5 bg-gray-100 w-1/3 mb-3" />
@@ -135,55 +117,30 @@ export default function SavedJobs() {
   }
 
   return (
-    <DashboardLayout sidebarItems={sidebarItems}>
-      {/* Hero */}
-      <div className="relative overflow-hidden rounded-2xl bg-gray-900 text-white mb-6">
-        <div className="absolute inset-0 bg-gradient-to-br from-blue-600/20 via-transparent to-indigo-600/20" />
-        <div className="absolute top-0 right-0 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3" />
-        <div className="relative p-6 md:p-8">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-            <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/10 border border-white/20 text-xs font-medium tracking-wide mb-3">
-                <FiBookmark className="w-3.5 h-3.5" />
-                SAVED
-              </div>
-              <h1 className="text-3xl md:text-[2rem] font-bold leading-tight">Saved jobs</h1>
-              <p className="text-gray-300 mt-2 max-w-xl text-sm md:text-[15px]">Jobs you’ve bookmarked for later. Apply when you’re ready or remove ones you no longer need.</p>
-              <div className="mt-5 relative max-w-xl">
-                <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-                <input
-                  type="text"
-                  placeholder="Search saved jobs by title or company…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-10 pr-9 py-3 bg-white text-gray-900 placeholder-gray-400 border-0 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
-                />
-                {search && (
-                  <button onClick={() => setSearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 hover:bg-gray-100 rounded text-gray-500">
-                    <FiX className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-3 lg:w-[340px]">
-              <div className="bg-white/10 backdrop-blur border border-white/10 p-4 text-center">
-                <p className="text-2xl font-bold">{savedJobs.length}</p>
-                <p className="text-xs text-gray-300 mt-1">Saved</p>
-              </div>
-              <div className="bg-white/10 backdrop-blur border border-white/10 p-4 text-center">
-                <p className="text-2xl font-bold">{appliedSavedCount}</p>
-                <p className="text-xs text-gray-300 mt-1">Applied</p>
-              </div>
-              <div className="bg-white/10 backdrop-blur border border-white/10 p-4 text-center">
-                <p className="text-2xl font-bold">{savedJobs.length - appliedSavedCount}</p>
-                <p className="text-xs text-gray-300 mt-1">Pending</p>
-              </div>
-              <div className="col-span-3 bg-white text-gray-900 p-3 flex items-center justify-between">
-                <span className="text-sm font-medium">{filtered.length} shown</span>
-                <button onClick={() => navigate("/jobs")} className="text-sm font-semibold text-blue-600 hover:text-blue-700">Browse all jobs →</button>
-              </div>
-            </div>
-          </div>
+    <DashboardLayout >
+      {/* Filter */}
+      <div className="flex items-center gap-3 mb-4 mt-6">
+        <div className="relative flex-1 max-w-xl">
+          <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
+          <input
+            type="text"
+            placeholder="Search saved jobs by title or company…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-10 pr-9 py-2.5 bg-white border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+          />
+          {search && (
+            <button onClick={() => setSearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 hover:bg-gray-100 rounded text-gray-500">
+              <FiX className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-2 text-xs text-gray-500 shrink-0">
+          <FiBookmark className="w-3.5 h-3.5" />
+          <span>{filtered.length} of {savedJobs.length} shown</span>
+          {search && (
+            <button onClick={() => setSearch("")} className="text-blue-600 hover:text-blue-700 font-medium ml-1">Clear</button>
+          )}
         </div>
       </div>
 
@@ -198,9 +155,9 @@ export default function SavedJobs() {
             {search ? (
               <button onClick={() => setSearch("")} className="inline-flex items-center gap-2 bg-gray-900 text-white px-5 py-2.5 text-sm font-medium hover:bg-black transition-colors"><FiX className="w-4 h-4" /> Clear search</button>
             ) : (
-              <button onClick={() => navigate("/jobs")} className="inline-flex items-center gap-2 bg-gray-900 text-white px-5 py-2.5 text-sm font-medium hover:bg-black transition-colors">Browse jobs <FiArrowRight className="w-4 h-4" /></button>
+              <button onClick={() => navigate("/feed")} className="inline-flex items-center gap-2 bg-gray-900 text-white px-5 py-2.5 text-sm font-medium hover:bg-black transition-colors">Browse jobs <FiArrowRight className="w-4 h-4" /></button>
             )}
-            <Link to="/jobs/saved" className="hidden" />
+            <Link to="/in/jobs/saved" className="hidden" />
           </div>
         </div>
       ) : (
@@ -218,7 +175,7 @@ export default function SavedJobs() {
                     <div className="flex-1 min-w-0">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <Link to={`/jobs/${job.id}`} className="text-[15px] font-semibold text-gray-900 hover:text-blue-600 leading-tight">{job.title}</Link>
+                          <Link to={postPath(job)} className="text-[15px] font-semibold text-gray-900 hover:text-blue-600 leading-tight">{job.title}</Link>
                           <p className="text-sm text-gray-600 mt-0.5 flex items-center gap-1.5"><FiBriefcase className="w-3.5 h-3.5 text-gray-400" />{job.organization?.name || "Unknown"} {job.location && <><span className="text-gray-300">•</span><span className="flex items-center gap-1"><FiMapPin className="w-3 h-3 text-gray-400" />{job.location}</span></>}</p>
                         </div>
                         <span className="hidden sm:inline-flex items-center gap-1.5 text-xs bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-1 shrink-0"><FiCalendar className="w-3 h-3" /> Saved {formatDate(savedJob.saved_at)}</span>
@@ -237,7 +194,7 @@ export default function SavedJobs() {
                         <button onClick={() => handleApplyJob(job.id)} className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors">Apply now</button>
                       )}
                       <button onClick={() => handleUnsaveJob(savedJob.id)} className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-white text-gray-700 border border-gray-200 text-sm font-medium hover:bg-gray-50"><FiTrash2 className="w-4 h-4" /> Remove</button>
-                      <Link to={`/jobs/${job.id}`} className="text-center text-xs font-medium text-blue-600 hover:text-blue-700">View details →</Link>
+                      <Link to={postPath(job)} className="text-center text-xs font-medium text-blue-600 hover:text-blue-700">View details →</Link>
                     </div>
                   </div>
                   <div className="mt-4 flex lg:hidden gap-2">

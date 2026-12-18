@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from "react";
 import RecruAINavbar from "../components/product/RecruAINavbar";
 import Footer from "../components/Footer";
-
-const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || "";
+import { api } from "../utils/apiClient";
 
 const SystemStatus = () => {
   const [lastUpdated, setLastUpdated] = useState(new Date());
@@ -34,13 +33,7 @@ const SystemStatus = () => {
         type,
       });
 
-      const response = await fetch(
-        `${API_BASE_URL}/api/system-issues?${params}`
-      );
-      if (!response.ok) {
-        throw new Error("Failed to fetch system issues");
-      }
-      const data = await response.json();
+      const data = await api.get(`/api/system-issues?${params}`);
       setSystemIssues(
         data.data.active_issues.concat(data.data.resolved_issues)
       );
@@ -55,19 +48,7 @@ const SystemStatus = () => {
 
   const submitIssue = async (issueData) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/system-issues`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(issueData),
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to submit issue");
-      }
-
-      const data = await response.json();
+      const data = await api.post("/api/system-issues", issueData);
       alert(
         "Thank you for reporting this issue! We will investigate and get back to you soon."
       );
@@ -329,8 +310,7 @@ const SystemStatus = () => {
                   <span
                     className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(
                       service.status
-                    )}`}
-                  >
+                    )}`}>
                     {service.status.charAt(0).toUpperCase() +
                       service.status.slice(1)}
                   </span>
@@ -451,15 +431,13 @@ const SystemStatus = () => {
                                 <span
                                   className={`px-2 py-1 rounded-full text-xs font-medium ${getIssueStatusColor(
                                     issue.status
-                                  )}`}
-                                >
+                                  )}`}>
                                   {issue.status.replace("_", " ").toUpperCase()}
                                 </span>
                                 <span
                                   className={`ml-2 px-2 py-1 rounded-full text-xs font-medium ${getSeverityColor(
                                     issue.severity
-                                  )}`}
-                                >
+                                  )}`}>
                                   {issue.severity.toUpperCase()}
                                 </span>
                               </div>
@@ -511,15 +489,13 @@ const SystemStatus = () => {
                                 <span
                                   className={`px-2 py-1 rounded-full text-xs font-medium ${getIssueStatusColor(
                                     issue.status
-                                  )}`}
-                                >
+                                  )}`}>
                                   {issue.status.toUpperCase()}
                                 </span>
                                 <span
                                   className={`ml-2 px-2 py-1 rounded-full text-xs font-medium ${getSeverityColor(
                                     issue.severity
-                                  )}`}
-                                >
+                                  )}`}>
                                   {issue.severity.toUpperCase()}
                                 </span>
                               </div>
@@ -570,8 +546,7 @@ const SystemStatus = () => {
                             currentPage === page
                               ? "bg-indigo-600 text-white border-indigo-600"
                               : "border-gray-300 hover:bg-gray-50"
-                          }`}
-                        >
+                          }`}>
                           {page}
                         </button>
                       )

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getSidebarItems, getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiPlus,
   FiEdit2,
@@ -13,6 +13,9 @@ import {
   FiBriefcase,
   FiMail,
   FiCalendar,
+  FiRefreshCw,
+  FiClock,
+  FiX,
 } from "react-icons/fi";
 
 const Modal = ({ isOpen, onClose, children }) => {
@@ -35,30 +38,31 @@ const formatDate = (dateString) => {
 
 export default function TeamMembers() {
   const navigate = useNavigate();
-  const role = typeof window !== "undefined" ? localStorage.getItem("authRole") : null;
-  const plan = typeof window !== "undefined" ? localStorage.getItem("authPlan") : null;
-  const sidebarItems = getSidebarItems(role, plan);
   const [teamMembers, setTeamMembers] = useState([]);
+  const [invitations, setInvitations] = useState([]);
   const [candidates, setCandidates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [organizationId, setOrganizationId] = useState(null);
+  const [canManageTeam, setCanManageTeam] = useState(false);
+  const [canViewHiring, setCanViewHiring] = useState(false);
   const [activeTab, setActiveTab] = useState("team");
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [editingMember, setEditingMember] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [invitationActionId, setInvitationActionId] = useState(null);
 
   useEffect(() => {
     const getOrgId = async () => {
       try {
-        const res = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.user?.organization_id) setOrganizationId(data.user.organization_id);
-          else setError("Unable to determine organization");
-        } else setError("Failed to authenticate");
+        const data = await api.get("/api/auth/me");
+        if (data.user?.organization_id) setOrganizationId(data.user.organization_id);
+        else setError("Unable to determine organization");
+        const permissions = data.user?.organization_permissions || [];
+        setCanManageTeam(permissions.includes("team.manage"));
+        setCanViewHiring(permissions.includes("hiring.view"));
       } catch { setError("Network error"); }
     };
     getOrgId();
@@ -68,60 +72,90 @@ export default function TeamMembers() {
     if (!organizationId) return;
     setLoading(true); setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organizationId}/team-members`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) setTeamMembers(await res.json());
-      else setError((await res.json().catch(() => ({}))).error || "Failed to load team members");
-    } catch { setError("Network error. Please try again."); }
+      setTeamMembers(await api.get(`/api/organizations/${organizationId}/team-members`));
+    } catch (err) {
+      setError(err.status === 0 ? "Network error. Please try again." : err.message || "Failed to load team members");
+    }
     finally { setLoading(false); }
   };
   const loadHiredCandidates = async () => {
     if (!organizationId) return;
     setLoading(true); setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/applications?status=hired&organization_id=${organizationId}`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) setCandidates((await res.json()).data || []);
-      else setError((await res.json().catch(() => ({}))).error || "Failed to load hired candidates");
-    } catch { setError("Network error. Please try again."); }
+      const data = await api.get(`/api/applications?status=hired&organization_id=${organizationId}`);
+      setCandidates(data.data || []);
+    } catch (err) {
+      setError(err.status === 0 ? "Network error. Please try again." : err.message || "Failed to load hired candidates");
+    }
     finally { setLoading(false); }
   };
-  useEffect(() => { if (organizationId) { if (activeTab === "team") loadTeamMembers(); else loadHiredCandidates(); } }, [organizationId, activeTab]);
+  const loadInvitations = async () => {
+    if (!organizationId) return;
+    try {
+      setInvitations(await api.get(`/api/organizations/${organizationId}/invitations`));
+    } catch { setInvitations([]); }
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (organizationId) { if (activeTab === "team") { loadTeamMembers(); loadInvitations(); } else loadHiredCandidates(); } }, [organizationId, activeTab]);
 
   const inviteMember = async (formData) => {
     setSaving(true); setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organizationId}/invite`, { method: "POST", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify(formData) });
-      if (res.ok) { setShowInviteModal(false); loadTeamMembers(); } else setError((await res.json().catch(() => ({}))).error || "Failed to invite member");
-    } catch { setError("Network error. Please try again."); }
+      await api.post(`/api/organizations/${organizationId}/invite`, formData);
+      setShowInviteModal(false); loadTeamMembers(); loadInvitations();
+    } catch (err) { setError(err.message || "Failed to invite member"); }
     finally { setSaving(false); }
+  };
+  const resendInvitation = async (invitation) => {
+    setInvitationActionId(invitation.id); setError(null);
+    try {
+      const result = await api.post(`/api/organizations/${organizationId}/invitations/${invitation.id}/resend`);
+      if (result.invitation) {
+        setInvitations((prev) => prev.map((item) => item.id === result.invitation.id ? result.invitation : item));
+      } else {
+        setError("Failed to resend invitation");
+      }
+    } catch (err) { setError(err.message || "Network error. Please try again."); }
+    finally { setInvitationActionId(null); }
+  };
+  const revokeInvitation = async (invitation) => {
+    if (!window.confirm(`Revoke the invitation for ${invitation.email}?`)) return;
+    setInvitationActionId(invitation.id); setError(null);
+    try {
+      await api.del(`/api/organizations/${organizationId}/invitations/${invitation.id}`);
+      setInvitations((prev) => prev.filter((item) => item.id !== invitation.id));
+    } catch (err) { setError(err.message || "Failed to revoke invitation"); }
+    finally { setInvitationActionId(null); }
   };
   const editMember = async (formData) => {
     if (!editingMember) return;
     setSaving(true); setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organizationId}/team-members/${editingMember.id}`, { method: "PUT", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify(formData) });
-      if (res.ok) { setShowEditModal(false); setEditingMember(null); loadTeamMembers(); } else setError((await res.json().catch(() => ({}))).error || "Failed to update member");
-    } catch { setError("Network error. Please try again."); }
+      await api.put(`/api/organizations/${organizationId}/team-members/${editingMember.id}`, formData);
+      setShowEditModal(false); setEditingMember(null); loadTeamMembers();
+    } catch (err) { setError(err.message || "Failed to update member"); }
     finally { setSaving(false); }
   };
   const deleteMember = async () => {
     if (!editingMember) return;
     setSaving(true); setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organizationId}/team-members/${editingMember.id}`, { method: "DELETE", credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) { setShowDeleteConfirm(false); setEditingMember(null); loadTeamMembers(); } else setError((await res.json().catch(() => ({}))).error || "Failed to delete member");
-    } catch { setError("Network error. Please try again."); }
+      await api.del(`/api/organizations/${organizationId}/team-members/${editingMember.id}`);
+      setShowDeleteConfirm(false); setEditingMember(null); loadTeamMembers();
+    } catch (err) { setError(err.message || "Failed to delete member"); }
     finally { setSaving(false); }
   };
   const toggleOnboardingStatus = async (applicationId, currentlyOnboarded, candidateName) => {
     try {
       const endpoint = currentlyOnboarded ? `/api/applications/${applicationId}/offboard` : `/api/applications/${applicationId}/onboard`;
-      const res = await fetch(`${getBackendUrl()}${endpoint}`, { method: "POST", credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) { await loadHiredCandidates(); alert(`Candidate ${candidateName} ${currentlyOnboarded ? "removed from" : "added to"} onboarded list`); } else throw new Error((await res.json().catch(() => ({}))).error || "Failed to update onboarding status");
+      await api.post(endpoint);
+      await loadHiredCandidates();
+      alert(`Candidate ${candidateName} ${currentlyOnboarded ? "removed from" : "added to"} onboarded list`);
     } catch (err) { alert(`Error updating onboarding status: ${err.message}`); }
   };
 
   return (
-    <DashboardLayout sidebarItems={sidebarItems}>
+    <DashboardLayout >
       {/* Hero */}
       <div className="relative overflow-hidden rounded-2xl bg-gray-900 text-white mb-6">
         <div className="absolute inset-0 bg-gradient-to-br from-blue-600/20 via-transparent to-indigo-600/20" />
@@ -139,9 +173,9 @@ export default function TeamMembers() {
             <div className="flex flex-wrap gap-2">
               <div className="flex bg-white/10 border border-white/20 p-1">
                 <button onClick={() => setActiveTab("team")} className={`px-4 py-2 text-sm font-medium transition-colors ${activeTab === "team" ? "bg-white text-gray-900" : "text-white hover:bg-white/10"}`}>Team • {teamMembers.length}</button>
-                <button onClick={() => setActiveTab("candidates")} className={`px-4 py-2 text-sm font-medium transition-colors ${activeTab === "candidates" ? "bg-white text-gray-900" : "text-white hover:bg-white/10"}`}>Hired • {candidates.length}</button>
+                {canViewHiring && <button onClick={() => setActiveTab("candidates")} className={`px-4 py-2 text-sm font-medium transition-colors ${activeTab === "candidates" ? "bg-white text-gray-900" : "text-white hover:bg-white/10"}`}>Hired • {candidates.length}</button>}
               </div>
-              {activeTab === "team" && (
+              {activeTab === "team" && canManageTeam && (
                 <button onClick={() => setShowInviteModal(true)} className="inline-flex items-center gap-2 px-5 py-2.5 bg-white text-gray-900 text-sm font-medium hover:bg-gray-100 transition-colors">
                   <FiPlus className="w-4 h-4" /> Invite
                 </button>
@@ -168,6 +202,46 @@ export default function TeamMembers() {
 
       {error && <div className="mb-6 bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">{error}</div>}
 
+      {!loading && activeTab === "team" && invitations.length > 0 && (
+        <div className="mb-6 bg-white border border-gray-200">
+          <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-gray-100">
+            <div>
+              <h2 className="text-sm font-semibold text-gray-900 flex items-center gap-2"><FiClock className="w-4 h-4 text-amber-500" /> Pending invitations</h2>
+              <p className="text-xs text-gray-500 mt-1">They join the team only after accepting the email.</p>
+            </div>
+            <span className="text-xs font-semibold text-gray-500">{invitations.length}</span>
+          </div>
+          <div className="divide-y divide-gray-100">
+            {invitations.map((invitation) => (
+              <div key={invitation.id} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-gray-900 truncate">{invitation.email}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {invitation.role} · Expires {formatDate(invitation.expires_at)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => resendInvitation(invitation)}
+                    disabled={invitationActionId === invitation.id}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-gray-200 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    <FiRefreshCw className={`w-3.5 h-3.5 ${invitationActionId === invitation.id ? "animate-spin" : ""}`} /> Resend
+                  </button>
+                  <button
+                    onClick={() => revokeInvitation(invitation)}
+                    disabled={invitationActionId === invitation.id}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-red-200 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    <FiX className="w-3.5 h-3.5" /> Revoke
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[1, 2, 3].map((i) => (
@@ -184,7 +258,7 @@ export default function TeamMembers() {
             <div className="w-14 h-14 bg-gray-100 flex items-center justify-center mx-auto mb-4"><FiUsers className="w-7 h-7 text-gray-400" /></div>
             <h3 className="text-lg font-semibold text-gray-900">No team members yet</h3>
             <p className="text-sm text-gray-500 mt-1 max-w-md mx-auto">Invite your first team member to collaborate on hiring.</p>
-            <button onClick={() => setShowInviteModal(true)} className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"><FiPlus className="w-4 h-4" /> Invite first member</button>
+            {canManageTeam && <button onClick={() => setShowInviteModal(true)} className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"><FiPlus className="w-4 h-4" /> Invite first member</button>}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -203,9 +277,9 @@ export default function TeamMembers() {
                     {member.user?.email && <p className="flex items-center gap-1.5"><FiMail className="w-3.5 h-3.5" />{member.user.email}</p>}
                   </div>
                   <div className="mt-4 flex gap-2">
-                    <button onClick={() => navigate(`/organization/user/${member.user?.id}`)} className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white border border-gray-200 text-xs font-medium text-blue-600 hover:bg-blue-50"><FiEye className="w-3.5 h-3.5" /> Profile</button>
-                    <button onClick={() => { setEditingMember(member); setShowEditModal(true); }} className="p-2 bg-white border border-gray-200 text-gray-500 hover:bg-gray-50"><FiEdit2 className="w-4 h-4" /></button>
-                    <button onClick={() => { setEditingMember(member); setShowDeleteConfirm(true); }} className="p-2 bg-white border border-gray-200 text-gray-400 hover:text-red-600 hover:bg-red-50"><FiTrash2 className="w-4 h-4" /></button>
+                    <button onClick={() => navigate(`/org/user/${member.user?.id}`)} className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white border border-gray-200 text-xs font-medium text-blue-600 hover:bg-blue-50"><FiEye className="w-3.5 h-3.5" /> Profile</button>
+                    {canManageTeam && <button onClick={() => { setEditingMember(member); setShowEditModal(true); }} className="p-2 bg-white border border-gray-200 text-gray-500 hover:bg-gray-50"><FiEdit2 className="w-4 h-4" /></button>}
+                    {canManageTeam && <button onClick={() => { setEditingMember(member); setShowDeleteConfirm(true); }} className="p-2 bg-white border border-gray-200 text-gray-400 hover:text-red-600 hover:bg-red-50"><FiTrash2 className="w-4 h-4" /></button>}
                   </div>
                 </div>
               </div>
@@ -217,7 +291,7 @@ export default function TeamMembers() {
           <div className="w-14 h-14 bg-gray-100 flex items-center justify-center mx-auto mb-4"><FiCheckCircle className="w-7 h-7 text-gray-400" /></div>
           <h3 className="text-lg font-semibold text-gray-900">No hired candidates yet</h3>
           <p className="text-sm text-gray-500 mt-1">Candidates who pass interviews will appear here.</p>
-          <button onClick={() => navigate("/organization/candidates")} className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"><FiBriefcase className="w-4 h-4" /> View candidates</button>
+          <button onClick={() => navigate("/org/candidates")} className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"><FiBriefcase className="w-4 h-4" /> View candidates</button>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -237,7 +311,7 @@ export default function TeamMembers() {
                   <p className="flex items-center gap-1.5 mt-1">{candidate.onboarded ? <><FiCheckCircle className="w-3.5 h-3.5 text-green-600" /><span className="text-green-700 font-medium">Onboarded</span></> : <><FiXCircle className="w-3.5 h-3.5 text-amber-500" /><span className="text-amber-700 font-medium">Not onboarded</span></>}</p>
                 </div>
                 <div className="mt-4 flex gap-2">
-                  <button onClick={() => navigate(`/organization/user/${candidate.user?.id}`)} className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white border border-gray-200 text-xs font-medium text-blue-600 hover:bg-blue-50"><FiEye className="w-3.5 h-3.5" /> Profile</button>
+                  <button onClick={() => navigate(`/org/user/${candidate.user?.id}`)} className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white border border-gray-200 text-xs font-medium text-blue-600 hover:bg-blue-50"><FiEye className="w-3.5 h-3.5" /> Profile</button>
                   <button onClick={() => toggleOnboardingStatus(candidate.id, candidate.onboarded, candidate.user?.name || "Unnamed")} className={`inline-flex items-center px-3 py-2 text-xs font-medium border ${candidate.onboarded ? "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100" : "bg-green-600 text-white border-green-600 hover:bg-green-700"}`}>{candidate.onboarded ? "Offboard" : "Onboard"}</button>
                 </div>
               </div>
@@ -262,7 +336,8 @@ export default function TeamMembers() {
                   <option value="Admin">Admin</option>
                   <option value="HR">HR</option>
                   <option value="Manager">Manager</option>
-                  <option value="Member">Member</option>
+                  <option value="Interviewer">Interviewer</option>
+                  <option value="Viewer">Viewer</option>
                 </select>
               </div>
             </div>
@@ -285,7 +360,8 @@ export default function TeamMembers() {
                   <option value="Admin">Admin</option>
                   <option value="HR">HR</option>
                   <option value="Manager">Manager</option>
-                  <option value="Member">Member</option>
+                  <option value="Interviewer">Interviewer</option>
+                  <option value="Viewer">Viewer</option>
                 </select>
               </div>
               <div>

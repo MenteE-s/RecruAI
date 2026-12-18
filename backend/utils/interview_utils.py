@@ -3,49 +3,148 @@ Interview utilities for managing interview lifecycle and status updates
 """
 
 from datetime import datetime, timezone, timedelta
+import logging
+
+from sqlalchemy import text
+
 from ..extensions import db
 from ..models import Interview, Application, InterviewDecisionHistory
 
+logger = logging.getLogger(__name__)
 
-def update_expired_interviews():
+
+def _update_expired_interviews_postgres(limit: int, now: datetime) -> int:
+    """Bulk-complete ended interviews in one bounded statement.
+
+    ``scheduled_at <= now`` alone is not enough: a 5-hour interview is not over
+    an hour after it starts. The database computes the end time so the worker
+    does not have to load a million rows. ``FOR UPDATE SKIP LOCKED`` prevents two
+    scheduler processes from selecting the same batch.
     """
-    Check for interviews that have expired and update their status to 'completed'.
-    This should be called periodically (e.g., every 5 minutes) via a background task.
-    """
-    try:
-        current_time = datetime.utcnow()
-
-        # Find interviews that are scheduled or in_progress and have expired
-        expired_interviews = Interview.query.filter(
-            Interview.status.in_(['scheduled', 'in_progress']),
-            Interview.scheduled_at <= current_time
-        ).all()
-
-        updated_count = 0
-        for interview in expired_interviews:
-            # Calculate if interview time has actually expired (scheduled_time + duration)
-            interview_end_time = interview.scheduled_at.replace(tzinfo=timezone.utc) + \
-                               timedelta(minutes=interview.duration_minutes)
-
-            if current_time >= interview_end_time:
-                # Update interview status
-                interview.status = 'completed'
-                interview.completed_at = current_time
-                interview.round_status = 'completed'
-                updated_count += 1
-
-                print(f"Updated interview {interview.id} status to completed (expired)")
-
-        if updated_count > 0:
-            db.session.commit()
-            print(f"Updated {updated_count} expired interviews to completed status")
-
-        return updated_count
-
-    except Exception as e:
-        print(f"Error updating expired interviews: {e}")
+    ids = db.session.execute(
+        text(
+            """
+            SELECT id
+              FROM interviews
+             WHERE status IN ('scheduled', 'in_progress')
+               AND scheduled_at + make_interval(mins => COALESCE(duration_minutes, 60)) <= :now
+             ORDER BY scheduled_at ASC
+             LIMIT :limit
+             FOR UPDATE SKIP LOCKED
+            """
+        ),
+        {"now": now, "limit": limit},
+    ).scalars().all()
+    if not ids:
         db.session.rollback()
         return 0
+
+    result = db.session.execute(
+        text(
+            """
+            UPDATE interviews
+               SET status = 'completed',
+                   completed_at = :now,
+                   round_status = 'completed',
+                   updated_at = :now
+             WHERE id = ANY(:ids)
+            """
+        ),
+        {"now": now, "ids": list(ids)},
+    )
+    db.session.commit()
+    return int(result.rowcount or 0)
+
+
+def _update_expired_interviews_fallback(limit: int, now: datetime) -> int:
+    """ORM path for non-PostgreSQL development databases."""
+    rows = (
+        Interview.query
+        .filter(
+            Interview.status.in_(["scheduled", "in_progress"]),
+            Interview.scheduled_at <= now,
+        )
+        .order_by(Interview.scheduled_at.asc())
+        .limit(limit)
+        .all()
+    )
+    updated = 0
+    for interview in rows:
+        if interview.scheduled_at + timedelta(minutes=interview.duration_minutes or 60) <= now:
+            interview.status = "completed"
+            interview.completed_at = now
+            interview.round_status = "completed"
+            updated += 1
+    if updated:
+        db.session.commit()
+    else:
+        db.session.rollback()
+    return updated
+
+
+def update_expired_interviews(limit: int = 1000):
+    """Complete interviews whose scheduled end time has passed.
+
+    Returns the number of rows updated. Safe to call repeatedly and safe to run
+    from more than one worker: the PostgreSQL path locks each selected batch and
+    only transitions rows still in ``scheduled``/``in_progress``.
+    """
+    limit = max(1, min(int(limit or 1000), 5000))
+    now = datetime.utcnow()
+    try:
+        if db.engine.dialect.name == "postgresql":
+            updated = _update_expired_interviews_postgres(limit, now)
+        else:
+            updated = _update_expired_interviews_fallback(limit, now)
+        if updated:
+            logger.info("completed %s expired interviews", updated)
+        return updated
+    except Exception:
+        db.session.rollback()
+        logger.exception("failed to update expired interviews")
+        raise
+
+
+def is_overdue(interview, now=None):
+    """True when a scheduled/in-progress interview's end time has passed.
+
+    DB datetimes are naive UTC: the comparison stays naive-naive.
+    """
+    if not interview or not interview.scheduled_at:
+        return False
+    if interview.status not in ('scheduled', 'in_progress'):
+        return False
+    now = now or datetime.utcnow()
+    duration = interview.duration_minutes or 60
+    return now >= interview.scheduled_at + timedelta(minutes=duration)
+
+
+def complete_overdue_interview(interview):
+    """Transition a single overdue interview to completed (no commit).
+
+    Returns True when transitioned. Idempotent: callers commit. This is the
+    safety net behind the (currently disabled) background scheduler, applied
+    lazily on reads so stuck interviews can't stay 'in_progress' forever.
+    """
+    if not is_overdue(interview):
+        return False
+    now = datetime.utcnow()
+    interview.status = 'completed'
+    interview.completed_at = now
+    interview.round_status = 'completed'
+    return True
+
+
+def complete_overdue_interviews(interviews):
+    """Transition all overdue interviews in an iterable. Returns count (no commit)."""
+    count = 0
+    try:
+        for interview in interviews or []:
+            if complete_overdue_interview(interview):
+                count += 1
+    except TypeError:
+        pass
+    return count
 
 
 def update_interview_decision(interview_id, decision, feedback=None, rating=None):
@@ -65,7 +164,7 @@ def update_interview_decision(interview_id, decision, feedback=None, rating=None
         rating: Optional rating (1-5)
     """
     try:
-        interview = Interview.query.get(interview_id)
+        interview = db.session.get(Interview, interview_id)
         if not interview:
             return False, "Interview not found"
 
@@ -207,14 +306,25 @@ def update_interview_decision(interview_id, decision, feedback=None, rating=None
             print(f"Application for user {interview.user_id}, post {interview.post_id}: {'found' if application else 'not found'}")
             
             if not application:
-                # Create application if it doesn't exist
+                # Create application if it doesn't exist. The (user, post)
+                # unique constraint can still fire if another path created it
+                # between the query above and this insert.
+                from sqlalchemy.exc import IntegrityError
+
                 application = Application(
                     user_id=interview.user_id,
                     post_id=interview.post_id,
                     pipeline_stage='applied'
                 )
                 db.session.add(application)
-                db.session.commit()
+                try:
+                    db.session.commit()
+                except IntegrityError:
+                    db.session.rollback()
+                    application = Application.query.filter_by(
+                        user_id=interview.user_id,
+                        post_id=interview.post_id
+                    ).first()
             
             if application:
                 application.pipeline_stage = 'hired'

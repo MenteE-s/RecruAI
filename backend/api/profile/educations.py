@@ -1,6 +1,7 @@
 from flask import request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from .. import api_bp
+from ...utils.timezone_utils import utc_now_iso, utc_iso
 from ...extensions import db
 from ...models import Education, Skill, Language
 from datetime import datetime
@@ -65,7 +66,7 @@ def create_education():
         'user_id': user_id,
         'degree': education.degree,
         'school': education.school,
-        'timestamp': datetime.utcnow().isoformat()
+        'timestamp': utc_now_iso()
     })
 
     return jsonify({'message': 'Education record created successfully', 'education': education.to_dict()}), 201
@@ -84,7 +85,7 @@ def update_education(edu_id):
     
     # Handle date fields specially
     for key, value in data.items():
-        if hasattr(education, key):
+        if key not in ('id', 'user_id', 'created_at', 'updated_at', 'organization_id') and hasattr(education, key):
             if key in ['start_date', 'end_date']:
                 if value and value != '':
                     try:
@@ -104,7 +105,7 @@ def update_education(edu_id):
         'user_id': user_id,
         'degree': education.degree,
         'school': education.school,
-        'timestamp': datetime.utcnow().isoformat()
+        'timestamp': utc_now_iso()
     })
 
     return jsonify({'message': 'Education record updated successfully', 'education': education.to_dict()}), 200
@@ -127,10 +128,18 @@ def delete_education(edu_id):
     kafka.emit_event('profile_education_deleted', {
         'education_id': edu_id_val,
         'user_id': user_id,
-        'timestamp': datetime.utcnow().isoformat()
+        'timestamp': utc_now_iso()
     })
 
     return jsonify({'message': 'Education record deleted successfully'}), 200
+
+# Fields a client may set on its own skills. Everything else is server-owned:
+# verified / evidence_source / evidence_detail / last_assessed_at are written
+# only by the assessment write-back, and letting a client set them would let
+# anyone mark their own skill "verified by assessment" without taking a test.
+CLIENT_SETTABLE_SKILL_FIELDS = frozenset({'name', 'level', 'years_experience',
+                                           'skill_slug'})
+
 
 # Skills endpoints
 @api_bp.route('/profile/skills', methods=['GET'])
@@ -144,18 +153,43 @@ def get_skills():
 @api_bp.route('/profile/skills', methods=['POST'])
 @jwt_required()
 def create_skill():
-    """Create a new skill"""
+    """Create a new skill.
+
+    The slug is resolved from the taxonomy when the client does not send a
+    valid one, so a user typing "Postgres" gets a skill the rest of CVAI can
+    count. An uncatalogued name is still accepted with a NULL slug rather than
+    rejected: refusing to let someone list a skill we have never heard of is a
+    worse failure than storing it uncatalogued.
+    """
     user_id = int(get_jwt_identity())
     data = request.get_json()
 
     if not data or 'name' not in data:
         return jsonify({'error': 'Missing required fields'}), 400
 
+    name = (data.get('name') or '').strip()
+    if not name:
+        return jsonify({'error': 'Skill name cannot be empty'}), 400
+
+    from ...utils.skill_taxonomy import normalize_level, resolve
+    from ...models.skill import EVIDENCE_SELF_DECLARED
+
+    entry = resolve(data.get('skill_slug') or name)
+    level = normalize_level(data.get('level'))
+    if data.get('level') and level is None:
+        return jsonify({
+            'error': 'level must be one of: Beginner, Intermediate, Advanced, Expert'
+        }), 400
+
     skill = Skill(
         user_id=user_id,
-        name=data['name'],
-        level=data.get('level'),
-        years_experience=data.get('years_experience')
+        name=name,
+        skill_slug=entry['slug'] if entry else None,
+        level=level,
+        years_experience=data.get('years_experience'),
+        evidence_source=EVIDENCE_SELF_DECLARED,
+        # A skill someone just typed is a claim, never evidence.
+        verified=False,
     )
 
     db.session.add(skill)
@@ -173,9 +207,30 @@ def update_skill(skill_id):
     if not skill:
         return jsonify({'error': 'Skill not found'}), 404
 
-    data = request.get_json()
+    data = request.get_json() or {}
+    from ...utils.skill_taxonomy import normalize_level, resolve
+
     for key, value in data.items():
-        if hasattr(skill, key):
+        if key not in CLIENT_SETTABLE_SKILL_FIELDS:
+            continue
+        if key == 'level':
+            canonical = normalize_level(value)
+            if value and canonical is None:
+                return jsonify({
+                    'error': 'level must be one of: Beginner, Intermediate, Advanced, Expert'
+                }), 400
+            # Only overwrite a measurement with another measurement: an edit by
+            # the user must not quietly discard an assessment result.
+            if skill.evidence_source == 'assessment' and skill.verified and value:
+                return jsonify({
+                    'error': 'This skill level comes from an assessment and cannot be '
+                             'edited by hand. Retake the assessment to change it.'
+                }), 409
+            skill.level = canonical
+        elif key == 'skill_slug':
+            entry = resolve(value) if value else None
+            skill.skill_slug = entry['slug'] if entry else None
+        else:
             setattr(skill, key, value)
 
     db.session.commit()
@@ -237,7 +292,7 @@ def update_language(lang_id):
 
     data = request.get_json()
     for key, value in data.items():
-        if hasattr(language, key):
+        if key not in ('id', 'user_id', 'created_at', 'updated_at', 'organization_id') and hasattr(language, key):
             setattr(language, key, value)
 
     db.session.commit()

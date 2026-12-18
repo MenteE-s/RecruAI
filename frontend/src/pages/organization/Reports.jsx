@@ -2,19 +2,10 @@ import { useState, useEffect } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import OrganizationNavbar from "../../components/layout/OrganizationNavbar";
 import Card from "../../components/ui/Card";
-import {
-  getSidebarItems,
-  getBackendUrl,
-  getAuthHeaders,
-  getCurrentUser,
-} from "../../utils/auth";
+import { getCurrentUser } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 
 export default function Reports() {
-  const role =
-    typeof window !== "undefined" ? localStorage.getItem("authRole") : null;
-  const plan =
-    typeof window !== "undefined" ? localStorage.getItem("authPlan") : null;
-  const sidebarItems = getSidebarItems(role, plan);
 
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -29,23 +20,14 @@ export default function Reports() {
       const me = await getCurrentUser();
       const orgId = me?.organization_id;
       if (!orgId) { setError("No organization found for this user"); setLoading(false); return; }
-      const response = await fetch(
-        `${getBackendUrl()}/api/organizations/${orgId}/analytics`,
-        {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        }
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        setAnalytics(data);
-      } else {
-        setError("Failed to load analytics data");
-      }
+      setAnalytics(await api.get(`/api/organizations/${orgId}/analytics`));
     } catch (error) {
       console.error("Error fetching analytics:", error);
-      setError("Network error. Please try again.");
+      setError(
+        error.status === 0
+          ? "Network error. Please try again."
+          : error.message || "Failed to load analytics data"
+      );
     } finally {
       setLoading(false);
     }
@@ -54,9 +36,7 @@ export default function Reports() {
   if (loading) {
     return (
       <DashboardLayout
-        NavbarComponent={OrganizationNavbar}
-        sidebarItems={sidebarItems}
-      >
+        NavbarComponent={OrganizationNavbar}>
         <div className="flex justify-center items-center py-12">
           <div className="text-gray-500">Loading analytics...</div>
         </div>
@@ -66,9 +46,7 @@ export default function Reports() {
 
   return (
     <DashboardLayout
-      NavbarComponent={OrganizationNavbar}
-      sidebarItems={sidebarItems}
-    >
+      NavbarComponent={OrganizationNavbar}>
       <div className="mb-6">
         <div className="rounded-2xl p-6 bg-white border border-gray-200 shadow-sm">
           <div className="flex items-center justify-between">

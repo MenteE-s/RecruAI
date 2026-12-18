@@ -14,6 +14,8 @@ jwt = JWTManager()
 # Default origins; create_app() overrides with the configured FRONTEND_ORIGIN
 # list at init_app time. Never "*" in production (breaks credentialed CORS).
 _default_origins = [o.strip().rstrip("/") for o in os.getenv("FRONTEND_ORIGIN", "http://localhost:3000").split(",")]
+# NOTE: no message_queue here — the factory attaches Redis when enabled (see
+# create_app). A module-level client would freeze the dev default forever.
 socketio = SocketIO(cors_allowed_origins=_default_origins, async_mode="threading")
 
 # Redis client — initialized in app factory
@@ -45,8 +47,10 @@ def init_redis(app):
         # Store in app extensions for cache utilities to access
         app.extensions["redis_client"] = redis_client
 
-        print(f"Redis connected at {redis_url}")
-        logger.info(f"Redis connected at {redis_url}")
+        # Security: never log credentials — strip password if present.
+        _safe_url = redis_url.split("@")[-1] if "@" in redis_url else redis_url
+        print(f"Redis connected at {_safe_url}")
+        logger.info(f"Redis connected at {_safe_url}")
         return redis_client
     except redis.ConnectionError as e:
         logger.warning(f"Redis connection failed: {e}. Caching disabled.")

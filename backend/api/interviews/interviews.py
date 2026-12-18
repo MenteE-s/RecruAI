@@ -1,6 +1,8 @@
 from flask import request, jsonify
 from sqlalchemy import or_
+from sqlalchemy.orm import selectinload
 from .. import api_bp
+from ...utils.timezone_utils import utc_now_iso, utc_iso, format_datetime, get_user_timezone, get_organization_timezone
 from ...extensions import db
 from ...models import Interview, Application, ConversationMemory, Message, InterviewAnalysis, ConversationMessage, Organization, Post, User, TeamMember
 from ...utils.kafka_service import KafkaService
@@ -9,23 +11,35 @@ from datetime import datetime, timezone, timedelta
 from ...utils.security import log_security_event, sanitize_input, validate_request_size
 from ...utils.pagination import Pagination, get_pagination_params, paginated_response, apply_filters_and_sorting, get_request_filters, get_sorting_params
 from ...utils.subscription import require_interview_access
+from ...utils.org_permissions import (
+    HIRING_VIEW,
+    INTERVIEWS_MANAGE,
+    INTERVIEWS_VIEW,
+    get_permitted_org_ids,
+    has_org_permission,
+)
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from ...api.notifications.routes import create_interview_notification
 
+# Query-string filter/sort allowlist for the interviews list endpoint. The
+# global pagination blocklist is a floor; this is this endpoint's own decision
+# about what a caller may use as a query oracle.
+INTERVIEW_FILTER_FIELDS = frozenset({
+    "title", "status", "interview_type", "post_id", "round_status",
+    "final_decision", "scheduled_at",
+})
+INTERVIEW_SORT_FIELDS = frozenset({"scheduled_at", "created_at", "status", "title"})
+
+
 def _me():
     try:
-        return User.query.get(int(get_jwt_identity()))
+        return db.session.get(User, int(get_jwt_identity()))
     except (TypeError, ValueError):
         return None
 
 
-def _managed_org_ids(user):
-    ids = set()
-    if user.organization_id:
-        ids.add(user.organization_id)
-    for tm in TeamMember.query.filter_by(user_id=user.id).all():
-        ids.add(tm.organization_id)
-    return ids
+def _managed_org_ids(user, permission=HIRING_VIEW):
+    return get_permitted_org_ids(user, permission=permission)
 
 
 def _can_see_interview(user, interview):
@@ -33,14 +47,25 @@ def _can_see_interview(user, interview):
         return False
     if interview.user_id == user.id:
         return True
-    return (interview.organization_id is not None
-            and interview.organization_id in _managed_org_ids(user))
+    return (
+        interview.organization_id is not None
+        and has_org_permission(user, interview.organization_id, INTERVIEWS_VIEW)
+    )
 
 
 def _manages_interview(user, interview):
     if not user or not interview or not interview.organization_id:
         return False
-    return interview.organization_id in _managed_org_ids(user)
+    return has_org_permission(user, interview.organization_id, INTERVIEWS_MANAGE)
+
+
+def _can_act_on_interview(user, interview):
+    """Candidate participant or an org interviewer/manager."""
+    if not user or not interview:
+        return False
+    if interview.user_id == user.id:
+        return True
+    return _manages_interview(user, interview)
 
 
 def update_pipeline_stage_for_interview(interview):
@@ -82,25 +107,45 @@ def get_interviews():
     # Get pagination parameters
     page, per_page = get_pagination_params()
 
-    # Get filters from request
-    filters = get_request_filters(Interview)
+    # Get filters from request (allowlisted; scope fields are never filters)
+    filters = get_request_filters(Interview, allowed_fields=INTERVIEW_FILTER_FIELDS)
     filters.pop('user_id', None)
     filters.pop('organization_id', None)
 
     # Get sorting parameters
-    sort_by, sort_order = get_sorting_params(default_sort='scheduled_at')
+    sort_by, sort_order = get_sorting_params(
+        default_sort='scheduled_at', allowed_sort_fields=INTERVIEW_SORT_FIELDS
+    )
 
-    # Build base query scoped to caller
+    # Build base query scoped to caller.
+    # Eager-load everything to_dict() touches (candidate, org, post, agents,
+    # decision history) so a page stays at a constant query count.
     query = Interview.query.filter(or_(
         Interview.user_id == user.id,
-        Interview.organization_id.in_(_managed_org_ids(user) or [-1]),
-    ))
+        Interview.organization_id.in_(_managed_org_ids(user, INTERVIEWS_VIEW) or [-1]),
+    )).options(
+        selectinload(Interview.user),
+        selectinload(Interview.organization),
+        selectinload(Interview.post),
+        selectinload(Interview.ai_agent),
+        selectinload(Interview.practice_ai_agent),
+        selectinload(Interview.decision_history),
+    )
 
     # Apply filters and sorting
     query = apply_filters_and_sorting(query, Interview, filters, sort_by, sort_order)
 
     # Apply pagination
     pagination_result = Pagination(query, page=page, per_page=per_page).paginate()
+
+    # Lazy expiry: past-due interviews can't stay active forever (the
+    # background scheduler is currently disabled).
+    try:
+        from ...utils.interview_utils import complete_overdue_interviews
+        if complete_overdue_interviews(pagination_result['items']):
+            db.session.commit()
+    except Exception:
+        db.session.rollback()
 
     # Return paginated response
     return jsonify(paginated_response(pagination_result['items'], pagination_result['pagination'])), 200
@@ -109,9 +154,15 @@ def get_interviews():
 @jwt_required()
 def get_interview(interview_id):
     """Get a specific interview (participant or managing org)."""
-    interview = Interview.query.get_or_404(interview_id)
+    interview = db.get_or_404(Interview, interview_id)
     if not _can_see_interview(_me(), interview):
         return jsonify({"error": "Forbidden"}), 403
+    try:
+        from ...utils.interview_utils import complete_overdue_interview
+        if complete_overdue_interview(interview):
+            db.session.commit()
+    except Exception:
+        db.session.rollback()
     return jsonify(interview.to_dict()), 200
 
 @api_bp.route('/interviews', methods=['POST'])
@@ -122,7 +173,7 @@ def create_interview():
     # Get authenticated user
     user_id = get_jwt_identity()
     user_id = int(user_id)  # Convert to int for database comparison
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     if not user:
         return jsonify({'error': 'User not found'}), 404
 
@@ -184,14 +235,20 @@ def create_interview():
         post_id = int(data['post_id']) if data.get('post_id') and str(data['post_id']).isdigit() else None
         
         # Validate that the candidate exists
-        candidate = User.query.get(candidate_id)
+        candidate = db.session.get(User, candidate_id)
         if not candidate:
             return jsonify({'error': f'Candidate with ID {candidate_id} not found.'}), 404
             
         # Validate that the organization exists
-        org = Organization.query.get(org_id)
+        org = db.session.get(Organization, org_id)
         if not org:
             return jsonify({'error': f'Organization with ID {org_id} not found.'}), 404
+
+        # Security: only staff with interview-management rights may schedule
+        # interviews as this organization.
+        if not has_org_permission(user, org_id, INTERVIEWS_MANAGE):
+            log_security_event("interview_create_forbidden_org", request.remote_addr, user_id, details={"organization_id": org_id})
+            return jsonify({'error': 'Forbidden for this organization'}), 403
 
         # If post_id is still None but was provided as a non-digit title (old bug), try to find it
         if not post_id and data.get('post_id'):
@@ -234,26 +291,34 @@ def create_interview():
             'interview_id': interview.id,
             'user_id': interview.user_id,
             'organization_id': interview.organization_id,
-            'scheduled_at': interview.scheduled_at.isoformat(),
+            'scheduled_at': utc_iso(interview.scheduled_at),
             'title': interview.title
         })
     except Exception as e:
         print(f"Failed to emit Kafka event: {e}")
 
-    # Create notification for the interviewee
+    # Create notification for the interviewee (dual-zone text: candidate
+    # time primary, org time secondary — no math needed by the reader).
     try:
+        candidate_tz = get_user_timezone(interview.user)
+        org_tz = get_organization_timezone(interview.organization)
+        candidate_when = format_datetime(interview.scheduled_at, candidate_tz)
+        if org_tz == candidate_tz:
+            when_text = candidate_when
+        else:
+            when_text = f"{candidate_when} ({format_datetime(interview.scheduled_at, org_tz)} {interview.organization.name if interview.organization else 'org time'})"
         create_interview_notification(
             interview.id,
             "interview_scheduled",
             interview.user_id,
             f"Interview Scheduled: {interview.title}",
-            f"Your interview '{interview.title}' has been scheduled for {interview.scheduled_at.strftime('%B %d, %Y at %I:%M %p')}."
+            f"Your interview '{interview.title}' has been scheduled for {when_text}."
         )
     except Exception as e:
         print(f"Failed to create interview notification: {e}")
 
     log_security_event("interview_created", request.remote_addr, user_id,
-                      details={"interview_id": interview.id, "title": title, "scheduled_at": scheduled_at.isoformat()})
+                      details={"interview_id": interview.id, "title": title, "scheduled_at": utc_iso(scheduled_at)})
 
     return jsonify({
         'message': 'Interview scheduled successfully',
@@ -263,11 +328,23 @@ def create_interview():
 @api_bp.route('/interviews/<int:interview_id>', methods=['PUT'])
 @jwt_required()
 def update_interview(interview_id):
-    """Update an interview (participant or managing org)."""
-    interview = Interview.query.get_or_404(interview_id)
-    if not _can_see_interview(_me(), interview):
+    """Update an interview.
+
+    Managing orgs may update all fields. The candidate may only cancel
+    their own interview (status -> cancelled); ratings, feedback and
+    interviewer assignment are org-only.
+    """
+    interview = db.get_or_404(Interview, interview_id)
+    me = _me()
+    if not _can_see_interview(me, interview):
         return jsonify({"error": "Forbidden"}), 403
     data = request.get_json()
+    is_manager = _manages_interview(me, interview)
+
+    if not is_manager:
+        # Candidate self-service: cancel only.
+        if set(data.keys()) - {"status"} or data.get("status") != "cancelled":
+            return jsonify({"error": "Forbidden: candidates may only cancel their own interview"}), 403
 
     print(f"Updating interview {interview_id} with data: {data}")
     print(f"Current interview status: {interview.status}")
@@ -342,12 +419,19 @@ def update_interview(interview_id):
 
         try:
             if new_status == 'cancelled':
+                candidate_tz = get_user_timezone(interview.user)
+                org_tz = get_organization_timezone(interview.organization)
+                candidate_when = format_datetime(interview.scheduled_at, candidate_tz)
+                if org_tz == candidate_tz:
+                    when_text = candidate_when
+                else:
+                    when_text = f"{candidate_when} ({format_datetime(interview.scheduled_at, org_tz)} org time)"
                 create_interview_notification(
                     interview.id,
                     "interview_cancelled",
                     interview.user_id,
                     f"Interview Cancelled: {interview.title}",
-                    f"Your interview '{interview.title}' scheduled for {interview.scheduled_at.strftime('%B %d, %Y at %I:%M %p')} has been cancelled."
+                    f"Your interview '{interview.title}' scheduled for {when_text} has been cancelled."
                 )
             elif new_status == 'completed':
                 # Check if there's a decision/rating to determine if passed
@@ -373,9 +457,16 @@ def update_interview(interview_id):
 @api_bp.route('/interviews/<int:interview_id>', methods=['DELETE'])
 @jwt_required()
 def delete_interview(interview_id):
-    """Delete an interview (participant or managing org)."""
-    interview = Interview.query.get_or_404(interview_id)
-    if not _can_see_interview(_me(), interview):
+    """Delete an interview (managing org, or owner of a personal practice record)."""
+    interview = db.get_or_404(Interview, interview_id)
+    me = _me()
+    is_manager = _manages_interview(me, interview)
+    is_own_practice = (
+        interview.organization_id is None
+        and me is not None
+        and interview.user_id == me.id
+    )
+    if not (is_manager or is_own_practice):
         return jsonify({"error": "Forbidden"}), 403
     user_id = interview.user_id
     org_id = interview.organization_id
@@ -423,9 +514,22 @@ def get_upcoming_interviews():
         Interview.status.in_(['scheduled', 'in_progress']),
         or_(
             Interview.user_id == user.id,
-            Interview.organization_id.in_(_managed_org_ids(user) or [-1]),
+            Interview.organization_id.in_(_managed_org_ids(user, INTERVIEWS_VIEW) or [-1]),
         )
+    ).options(
+        selectinload(Interview.user),
+        selectinload(Interview.organization),
+        selectinload(Interview.post),
+        selectinload(Interview.ai_agent),
+        selectinload(Interview.practice_ai_agent),
+        selectinload(Interview.decision_history),
     ).order_by(Interview.scheduled_at.asc()).all()
+    try:
+        from ...utils.interview_utils import complete_overdue_interviews
+        if complete_overdue_interviews(interviews):
+            db.session.commit()
+    except Exception:
+        db.session.rollback()
     return jsonify({'interviews': [interview.to_dict() for interview in interviews]}), 200
 
 @api_bp.route('/interviews/history', methods=['GET'])
@@ -470,14 +574,21 @@ def get_interview_history():
 @jwt_required()
 def complete_interview(interview_id):
     """Mark interview as completed (participant or managing org)."""
-    interview = Interview.query.get_or_404(interview_id)
-    if not _can_see_interview(_me(), interview):
+    interview = db.get_or_404(Interview, interview_id)
+    if not _can_act_on_interview(_me(), interview):
         return jsonify({"error": "Forbidden"}), 403
 
     # Update status to completed
     interview.status = "completed"
     # setattr(interview, 'completed_at', datetime.utcnow())
     # setattr(interview, 'round_status', "completed")
+
+    # Stop any active call recording (best-effort; webhook stores the URL)
+    try:
+        from ...utils import livekit_service as _livekit
+        _livekit.stop_room_recordings(interview)
+    except Exception:
+        pass
 
     db.session.commit()
 
@@ -492,7 +603,7 @@ def update_interview_decision(interview_id):
     """Update interview decision (managing org only)."""
     from ...utils.interview_utils import update_interview_decision as update_decision_util
 
-    interview = Interview.query.get_or_404(interview_id)
+    interview = db.get_or_404(Interview, interview_id)
     if not _manages_interview(_me(), interview):
         return jsonify({"error": "Forbidden for this organization"}), 403
     payload = request.get_json(silent=True) or {}
@@ -516,7 +627,7 @@ def update_interview_decision(interview_id):
         return jsonify({"error": message}), 400
 
     # Refresh interview data
-    interview = Interview.query.get_or_404(interview_id)
+    interview = db.get_or_404(Interview, interview_id)
     
     # If candidate passed the final interview, update the application status
     if decision == 'passed' and interview.post_id:
@@ -541,12 +652,19 @@ def update_interview_decision(interview_id):
 def get_organization_interviews(org_id):
     """Get all interviews for an organization (members only)."""
     user = _me()
-    if not user or org_id not in _managed_org_ids(user):
+    if not user or org_id not in _managed_org_ids(user, INTERVIEWS_VIEW):
         return jsonify({"error": "Forbidden for this organization"}), 403
     status_filter = request.args.get('status')
     decision_filter = request.args.get('decision')
 
-    query = Interview.query.filter_by(organization_id=org_id)
+    query = Interview.query.filter_by(organization_id=org_id).options(
+        selectinload(Interview.user),
+        selectinload(Interview.organization),
+        selectinload(Interview.post),
+        selectinload(Interview.ai_agent),
+        selectinload(Interview.practice_ai_agent),
+        selectinload(Interview.decision_history),
+    )
 
     if status_filter:
         query = query.filter_by(status=status_filter)
@@ -564,7 +682,7 @@ def update_organization_interview_decision(org_id, interview_id):
     from ...utils.interview_utils import update_interview_decision as update_decision_util
 
     user = _me()
-    if not user or org_id not in _managed_org_ids(user):
+    if not user or org_id not in _managed_org_ids(user, INTERVIEWS_MANAGE):
         return jsonify({"error": "Forbidden for this organization"}), 403
     interview = Interview.query.filter_by(id=interview_id, organization_id=org_id).first_or_404()
     payload = request.get_json(silent=True)
@@ -593,7 +711,7 @@ def update_organization_interview_decision(org_id, interview_id):
         return jsonify({"error": message}), 400
 
     # Refresh interview data
-    interview = Interview.query.get_or_404(interview_id)
+    interview = db.get_or_404(Interview, interview_id)
 
     return jsonify({
         "message": message,
@@ -608,12 +726,12 @@ def get_interview_conversation(interview_id):
     user_id = get_jwt_identity()
     user_id = int(user_id)  # Convert to int for database comparison
     print(f"JWT identity: {user_id}, type: {type(user_id)}")
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     if not user:
         print(f"User not found for id: {user_id}")
         return jsonify({'error': 'User not found'}), 404
 
-    interview = Interview.query.get(interview_id)
+    interview = db.session.get(Interview, interview_id)
     if not interview:
         print(f"Interview not found for id: {interview_id}")
         return jsonify({'error': 'Interview not found'}), 404
@@ -628,15 +746,18 @@ def get_interview_conversation(interview_id):
 
     # Check if user has access to this interview
     # For practice interviews (organization_id is None), only the candidate can access
-    # For regular interviews, candidate or organization members can access
+    # For regular interviews, candidate or any managing-org member (direct
+    # account or team member) can access — same rule as interview detail.
     has_access = False
     print(f"Checking access: interview.user_id={interview.user_id}, user_id={user_id}")
     if interview.user_id == user_id:
         # User is the candidate
         print("User is the candidate - granting access")
         has_access = True
-    elif interview.organization_id is not None and user.organization and user.organization.id == interview.organization_id:
-        # User is a member of the organization that owns the interview
+    elif interview.organization_id is not None and has_org_permission(
+        user, interview.organization_id, INTERVIEWS_VIEW
+    ):
+        # User can read interviews for the organization that owns this one.
         print("User is organization member - granting access")
         has_access = True
     else:
@@ -658,7 +779,7 @@ def get_interview_conversation(interview_id):
             'sender_user_id': msg.sender_user_id,
             'sender_agent_id': msg.sender_agent_id,
             'content': msg.content,
-            'created_at': msg.created_at.isoformat() if msg.created_at else None,
+            'created_at': utc_iso(msg.created_at),
             # Include sender names for display
             'sender_name': (
                 msg.sender_user.name if msg.sender_type == 'user' and msg.sender_user else
@@ -677,7 +798,7 @@ def get_interview_conversation(interview_id):
 def get_organization_interview_status_summary(org_id):
     """Get interview status summary for an organization (members only)."""
     user = _me()
-    if not user or org_id not in _managed_org_ids(user):
+    if not user or org_id not in _managed_org_ids(user, INTERVIEWS_VIEW):
         return jsonify({"error": "Forbidden for this organization"}), 403
     from ...utils.interview_utils import get_interview_status_summary
 

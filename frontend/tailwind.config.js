@@ -4,41 +4,76 @@ module.exports = {
   theme: {
     extend: {
       colors: {
+        // MenteE brand (menteeai.org): monochrome charcoal. The app's brand
+        // utilities are `blue-*` (primary) and `indigo-*` (secondary), so both
+        // scales render charcoal — every bg-blue-600 button, text-blue-600
+        // link, and indigo gradient resolves to the brand palette with no
+        // per-file churn. 600 #171717 is the mentee primary (buttons, text);
+        // 700 #000000 darkens on hover; light steps tint surfaces.
+        // Single-knob brand accent. Every blue-* utility resolves to an HSL
+        // value derived from --brand-hue, so changing that one CSS variable in
+        // src/index.css re-themes the whole app (24 = burnt orange).
+        blue: {
+          50: 'hsl(var(--brand-hue) 80% 96% / <alpha-value>)',
+          100: 'hsl(var(--brand-hue) 75% 92% / <alpha-value>)',
+          200: 'hsl(var(--brand-hue) 70% 85% / <alpha-value>)',
+          300: 'hsl(var(--brand-hue) 65% 72% / <alpha-value>)',
+          400: 'hsl(var(--brand-hue) 80% 55% / <alpha-value>)',
+          500: 'hsl(var(--brand-hue) 95% 40% / <alpha-value>)',
+          600: 'hsl(var(--brand-hue) 100% 26.5% / <alpha-value>)',
+          700: 'hsl(var(--brand-hue) 100% 22% / <alpha-value>)',
+          800: 'hsl(var(--brand-hue) 100% 18% / <alpha-value>)',
+          900: 'hsl(var(--brand-hue) 100% 14% / <alpha-value>)',
+          950: 'hsl(var(--brand-hue) 100% 8% / <alpha-value>)',
+        },
+        indigo: {
+          50: '#f7f7f7',
+          100: '#e9e9e9',
+          200: '#d4d4d4',
+          300: '#b3b3b3',
+          400: '#8a8a8a',
+          500: '#6b6b6b',
+          600: '#171717',
+          700: '#000000',
+          800: '#000000',
+          900: '#171717',
+          950: '#0a0a0a',
+        },
         primary: {
-          50: '#eff6ff',
-          100: '#dbeafe',
-          200: '#bfdbfe',
-          300: '#93c5fd',
-          400: '#60a5fa',
-          500: '#3b82f6',
-          600: '#2563eb',
-          700: '#1d4ed8',
-          800: '#1e40af',
-          900: '#1e3a8a',
+          50: '#f7f7f7',
+          100: '#e9e9e9',
+          200: '#d4d4d4',
+          300: '#b3b3b3',
+          400: '#8a8a8a',
+          500: '#6b6b6b',
+          600: '#171717',
+          700: '#000000',
+          800: '#000000',
+          900: '#171717',
         },
         secondary: {
-          50: '#f8fafc',
-          100: '#f1f5f9',
-          200: '#e2e8f0',
-          300: '#cbd5e1',
-          400: '#94a3b8',
-          500: '#64748b',
-          600: '#475569',
-          700: '#334155',
-          800: '#1e293b',
-          900: '#0f172a',
+          50: '#fafafa',
+          100: '#f5f5f5',
+          200: '#e5e5e5',
+          300: '#d4d4d4',
+          400: '#a3a3a3',
+          500: '#737373',
+          600: '#525252',
+          700: '#404040',
+          800: '#262626',
+          900: '#171717',
         },
         accent: {
-          50: '#fdf4ff',
-          100: '#fae8ff',
-          200: '#f5d0fe',
-          300: '#f0abfc',
-          400: '#e879f9',
-          500: '#d946ef',
-          600: '#c026d3',
-          700: '#a21caf',
-          800: '#86198f',
-          900: '#701a75',
+          50: '#f7f7f7',
+          100: '#e9e9e9',
+          200: '#d4d4d4',
+          300: '#b3b3b3',
+          400: '#8a8a8a',
+          500: '#6b6b6b',
+          600: '#171717',
+          700: '#000000',
+          800: '#000000',
+          900: '#171717',
         },
         success: {
           50: '#f0fdf4',
@@ -54,8 +89,8 @@ module.exports = {
         }
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-        display: ['Poppins', 'system-ui', 'sans-serif'],
+        sans: ['Geist', 'system-ui', 'sans-serif'],
+        display: ['Geist', 'system-ui', 'sans-serif'],
       },
       animation: {
         'fade-in': 'fadeIn 0.8s ease-in-out',
@@ -109,8 +144,8 @@ module.exports = {
           '50%': { transform: 'translateY(-15px)' },
         },
         pulseGlow: {
-          '0%, 100%': { boxShadow: '0 0 20px rgba(59, 130, 246, 0.4)' },
-          '50%': { boxShadow: '0 0 30px rgba(59, 130, 246, 0.8)' },
+          '0%, 100%': { boxShadow: '0 0 20px rgba(23, 23, 23, 0.35)' },
+          '50%': { boxShadow: '0 0 30px rgba(23, 23, 23, 0.65)' },
         },
         gradient: {
           '0%, 100%': { backgroundPosition: '0% 50%' },

@@ -1,10 +1,12 @@
 // src/components/ProtectedRoute.js
 import { Navigate } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { getAuthHeaders, getBackendUrl } from "../utils/auth";
+import { verifyTokenWithServer } from "../utils/auth";
 
-// ProtectedRoute now performs a lightweight token validation with the backend
-// If a token exists we call /api/auth/me to verify it and refresh the stored role.
+// Uses the shared short-TTL cached /api/auth/me (single-flight) so mounting
+// N protected routes does not fan out N network verifies.
+// Unverified accounts are bounced to /signin even with a valid token —
+// signing in then routes them through the OTP step.
 export default function ProtectedRoute({ children }) {
   const [checking, setChecking] = useState(true);
   const [ok, setOk] = useState(false);
@@ -13,41 +15,10 @@ export default function ProtectedRoute({ children }) {
     let cancelled = false;
 
     (async () => {
-      const token = localStorage.getItem("access_token");
-      if (!token) {
-        if (!cancelled) {
-          setChecking(false);
-          setOk(false);
-        }
-        return;
-      }
-
       try {
-        const res = await fetch(`${getBackendUrl()}/api/auth/me`, {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        });
-        console.log("/api/auth/me status:", res.status);
-        if (!res.ok) {
-          localStorage.removeItem("access_token");
-          localStorage.removeItem("isAuthenticated");
-          localStorage.removeItem("authRole");
-          if (!cancelled) setOk(false);
-        } else {
-          const data = await res.json();
-          if (!cancelled) {
-            localStorage.setItem("isAuthenticated", "true");
-            if (data.user && data.user.role) {
-              localStorage.setItem("authRole", data.user.role);
-            }
-            setOk(true);
-          }
-        }
-      } catch (err) {
-        console.error("/api/auth/me network error:", err);
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("isAuthenticated");
-        localStorage.removeItem("authRole");
+        const user = await verifyTokenWithServer();
+        if (!cancelled) setOk(!!user && user.email_verified !== false);
+      } catch {
         if (!cancelled) setOk(false);
       } finally {
         if (!cancelled) setChecking(false);
@@ -59,6 +30,8 @@ export default function ProtectedRoute({ children }) {
     };
   }, []);
 
+  // Render nothing while checking (no spinner flash: the shared cached
+  // /api/auth/me usually resolves synchronously from memory).
   if (checking) return null;
   if (!ok) return <Navigate to="/signin" replace />;
   return children;

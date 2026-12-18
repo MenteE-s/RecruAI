@@ -1,13 +1,12 @@
 import { useState, useEffect } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import { useNavigate } from "react-router-dom";
-import { getSidebarItems, getBackendUrl, getAuthHeaders } from "../../utils/auth";
-import { formatDateTime as formatDateTimeTz } from "../../utils/timezone";
+import { api } from "../../utils/apiClient";
+import DualTime from "../../components/ui/DualTime";
 import {
   FiCalendar,
   FiClock,
   FiBriefcase,
-  FiAward,
   FiTrendingUp,
   FiBarChart2,
   FiCheckCircle,
@@ -26,10 +25,6 @@ import {
 
 export default function InterviewHistory() {
   const navigate = useNavigate();
-  const role = typeof window !== "undefined" ? localStorage.getItem("authRole") : null;
-  const plan = typeof window !== "undefined" ? localStorage.getItem("authPlan") : null;
-  const sidebarItems = getSidebarItems(role, plan);
-
   const [interviews, setInterviews] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -41,38 +36,33 @@ export default function InterviewHistory() {
       try {
         setLoading(true);
         setError(null);
-        const meResponse = await fetch(`${getBackendUrl()}/api/auth/me`, {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        });
-        if (!meResponse.ok) {
+        let meData;
+        try {
+          meData = await api.get("/api/auth/me");
+        } catch (err) {
+          if (err.status === 0) throw err;
           setError("Please log in to view your interview history.");
           setInterviews([]);
           setAnalytics(null);
           return;
         }
-        const meData = await meResponse.json();
         const userId = meData?.user?.id;
         if (!userId) {
           setError("Failed to determine current user.");
           return;
         }
-        const historyResponse = await fetch(`${getBackendUrl()}/api/interviews/history`, {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        });
-        if (historyResponse.ok) {
-          const historyData = await historyResponse.json();
+        try {
+          const historyData = await api.get("/api/interviews/history");
           setInterviews(historyData?.interviews || []);
-        } else setError("Failed to load interview history");
+        } catch (err) {
+          if (err.status === 0) throw err;
+          setError("Failed to load interview history");
+        }
 
-        const analyticsResponse = await fetch(`${getBackendUrl()}/api/users/${userId}/analytics`, {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        });
-        if (analyticsResponse.ok) {
-          const analyticsData = await analyticsResponse.json();
-          setAnalytics(analyticsData);
+        try {
+          setAnalytics(await api.get(`/api/users/${userId}/analytics`));
+        } catch (err) {
+          if (err.status === 0) throw err;
         }
       } catch (err) {
         console.error("Error fetching data:", err);
@@ -83,9 +73,6 @@ export default function InterviewHistory() {
     };
     fetchData();
   }, []);
-
-  const formatDateTime = (dateString) =>
-    formatDateTimeTz(dateString, { year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: undefined });
 
   const getStatusBadge = (status, finalDecision, rating) => {
     if (finalDecision) {
@@ -145,7 +132,7 @@ export default function InterviewHistory() {
 
   if (loading) {
     return (
-      <DashboardLayout sidebarItems={sidebarItems}>
+      <DashboardLayout >
         <div className="space-y-4">
           <div className="rounded-2xl bg-gray-900 h-48 animate-pulse" />
           <div className="flex gap-2">
@@ -163,11 +150,8 @@ export default function InterviewHistory() {
     );
   }
 
-  const passedCount = interviews.filter((i) => i.final_decision === "passed" || (i.status === "completed" && i.rating >= 4)).length;
-  const avgScore = analytics?.average_scores?.overall?.toFixed(1) || (interviews.length ? (interviews.reduce((a, b) => a + (b.rating || 0), 0) / interviews.length).toFixed(1) : "—");
-
   return (
-    <DashboardLayout sidebarItems={sidebarItems}>
+    <DashboardLayout >
       {error && (
         <div className="mb-6 bg-red-50 border border-red-200 px-4 py-3 flex items-start justify-between gap-4">
           <div className="flex gap-3">
@@ -178,30 +162,6 @@ export default function InterviewHistory() {
         </div>
       )}
 
-      {/* Hero */}
-      <div className="relative overflow-hidden rounded-2xl bg-gray-900 text-white mb-6">
-        <div className="absolute inset-0 bg-gradient-to-br from-blue-600/20 via-transparent to-indigo-600/20" />
-        <div className="absolute top-0 right-0 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3" />
-        <div className="relative p-6 md:p-8">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-            <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/10 border border-white/20 text-xs font-medium tracking-wide mb-3"><FiAward className="w-3.5 h-3.5" /> PERFORMANCE</div>
-              <h1 className="text-3xl md:text-[2rem] font-bold leading-tight">Interview history</h1>
-              <p className="text-gray-300 mt-2 max-w-xl text-sm md:text-[15px]">Review past interviews, decisions, and analytics to improve your next performance.</p>
-              <div className="mt-4 flex gap-2">
-                <button onClick={() => setActiveTab("history")} className={`px-4 py-2 text-sm font-medium transition-colors ${activeTab === "history" ? "bg-white text-gray-900" : "bg-white/10 text-white border border-white/20 hover:bg-white/15"}`}>History</button>
-                <button onClick={() => setActiveTab("analytics")} className={`px-4 py-2 text-sm font-medium transition-colors ${activeTab === "analytics" ? "bg-white text-gray-900" : "bg-white/10 text-white border border-white/20 hover:bg-white/15"}`}>Analytics</button>
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-3 lg:w-[380px]">
-              <div className="bg-white/10 backdrop-blur border border-white/10 p-4 text-center"><p className="text-2xl font-bold">{interviews.length}</p><p className="text-xs text-gray-300 mt-1">Interviews</p></div>
-              <div className="bg-green-500/20 backdrop-blur border border-green-400/20 p-4 text-center"><p className="text-2xl font-bold text-green-300">{passedCount}</p><p className="text-xs text-green-200 mt-1">Passed</p></div>
-              <div className="bg-blue-500/20 backdrop-blur border border-blue-400/20 p-4 text-center"><p className="text-2xl font-bold text-blue-200">{avgScore}</p><p className="text-xs text-blue-200 mt-1">Avg score</p></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
       {/* Tabs - secondary for mobile */}
       <div className="mb-6 flex gap-2 lg:hidden">
         <button onClick={() => setActiveTab("history")} className={`flex-1 py-2.5 text-sm font-medium border ${activeTab === "history" ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-600 border-gray-200"}`}>History</button>
@@ -210,11 +170,11 @@ export default function InterviewHistory() {
 
       {activeTab === "history" ? (
         interviews.length === 0 ? (
-          <div className="bg-white border border-gray-200 p-12 text-center">
+          <div className="mt-6 bg-white border border-gray-200 p-12 text-center">
             <div className="w-14 h-14 bg-gray-100 flex items-center justify-center mx-auto mb-4"><FiCalendar className="w-7 h-7 text-gray-400" /></div>
             <h3 className="text-lg font-semibold text-gray-900">No interview history</h3>
             <p className="text-sm text-gray-500 mt-1 max-w-md mx-auto">You haven’t completed any interviews yet. Your history will appear here after you finish a session.</p>
-            <button onClick={() => navigate("/interviews/upcoming")} className="mt-6 inline-flex items-center gap-2 bg-gray-900 text-white px-5 py-2.5 text-sm font-medium hover:bg-black transition-colors">View upcoming <FiArrowRight className="w-4 h-4" /></button>
+            <button onClick={() => navigate("/in/interviews/upcoming")} className="mt-6 inline-flex items-center gap-2 bg-gray-900 text-white px-5 py-2.5 text-sm font-medium hover:bg-black transition-colors">View upcoming <FiArrowRight className="w-4 h-4" /></button>
           </div>
         ) : (
           <div className="space-y-3">
@@ -237,11 +197,11 @@ export default function InterviewHistory() {
                             <p className="text-sm text-gray-600 mt-1 flex flex-wrap items-center gap-1.5">
                               <span>{interview.organization}</span>
                               <span className="text-gray-300">•</span>
-                              <span className="flex items-center gap-1"><FiClock className="w-3.5 h-3.5 text-gray-400" />{formatDateTime(interview.scheduled_at_iso || interview.scheduled_at)}</span>
+                              <span className="flex items-center gap-1"><FiClock className="w-3.5 h-3.5 text-gray-400" /><DualTime value={interview.scheduled_at_iso || interview.scheduled_at} otherTimezone={interview.organization_timezone} otherLabel={interview.organization} variant="compact" /></span>
                             </p>
                             {interview.post_title && <p className="text-xs text-blue-600 mt-1 flex items-center gap-1"><FiBriefcase className="w-3 h-3" /> Position: {interview.post_title}</p>}
                           </div>
-                          <button onClick={() => navigate(`/interviews/${interview.id}`)} className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 border border-gray-200 px-3 py-1.5 hover:bg-gray-50"><FiEye className="w-3.5 h-3.5" /> View details</button>
+                          <button onClick={() => navigate(`/in/interviews/${interview.id}`)} className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 border border-gray-200 px-3 py-1.5 hover:bg-gray-50"><FiEye className="w-3.5 h-3.5" /> View details</button>
                         </div>
 
                         <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -274,7 +234,7 @@ export default function InterviewHistory() {
                                     <div className="flex-1 min-w-0">
                                       <div className="flex flex-wrap items-center justify-between gap-2">
                                         <p className="text-sm font-medium text-gray-900">Round {decision.round_number}</p>
-                                        <span className="text-xs text-gray-500">{formatDateTimeTz(decision.decided_at)}</span>
+                                        <span className="text-xs text-gray-500"><DualTime value={decision.decided_at} variant="compact" showRelative={false} /></span>
                                       </div>
                                       <div className="mt-1.5 flex flex-wrap items-center gap-2">
                                         {getDecisionBadge(decision.decision)}
@@ -290,7 +250,7 @@ export default function InterviewHistory() {
                       </div>
                     </div>
                     <div className="mt-4 flex md:hidden">
-                      <button onClick={() => navigate(`/interviews/${interview.id}`)} className="flex-1 inline-flex items-center justify-center gap-1.5 bg-white border border-gray-200 text-gray-700 py-2.5 text-sm font-medium hover:bg-gray-50"><FiEye className="w-4 h-4" /> View details</button>
+                      <button onClick={() => navigate(`/in/interviews/${interview.id}`)} className="flex-1 inline-flex items-center justify-center gap-1.5 bg-white border border-gray-200 text-gray-700 py-2.5 text-sm font-medium hover:bg-gray-50"><FiEye className="w-4 h-4" /> View details</button>
                     </div>
                   </div>
                 </div>

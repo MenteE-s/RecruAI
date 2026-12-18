@@ -1,16 +1,15 @@
 import { useState, useEffect } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import {
-  getSidebarItems,
-  getUploadUrl,
-  getBackendUrl,
-  getAuthHeaders,
-} from "../../utils/auth";
+import FollowButton from "../../components/ui/FollowButton";
+import MenteeLoader from "../../components/ui/MenteeLoader";
+import { getUploadUrl, postPath } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiX,
   FiEdit2,
   FiBriefcase,
+  FiMapPin,
   FiUsers,
   FiTarget,
   FiEye,
@@ -21,8 +20,26 @@ import {
   FiUpload,
   FiGlobe,
   FiAward,
-  FiCheckCircle,
+  FiDollarSign,
+  FiArrowRight,
+  FiTag,
+  FiStar,
 } from "react-icons/fi";
+import EmploymentBadge from "../../components/ui/EmploymentStatus";
+
+// Mirrors COMPANY_TYPE_OPTIONS in backend/api/org/organizations.py
+const COMPANY_TYPE_LABELS = {
+  startup: "Startup",
+  private: "Private company",
+  public: "Public company",
+  nonprofit: "Non-profit",
+  agency: "Agency / consultancy",
+  education: "Education",
+  government: "Government",
+};
+// "1000+" is legacy but must stay selectable — see COMPANY_SIZE_OPTIONS in
+// backend/api/org/organizations.py.
+const COMPANY_SIZE_OPTIONS = ["1-10", "11-50", "51-200", "201-500", "501-1000", "1000+", "1001-5000", "5001-10000", "10000+"];
 
 const Modal = ({ isOpen, onClose, children }) => {
   if (!isOpen) return null;
@@ -85,11 +102,18 @@ const SocialMediaModal = ({ isOpen, onClose, socialLinks, onSave, saving }) => {
 };
 
 export default function OrganizationProfile() {
-  const { orgId } = useParams();
-  const role = typeof window !== "undefined" ? localStorage.getItem("authRole") : null;
-  const plan = typeof window !== "undefined" ? localStorage.getItem("authPlan") : null;
-  const sidebarItems = getSidebarItems(role, plan);
-  const [profileData, setProfileData] = useState({ name: "", description: "", website: "", company_size: "", industry: "", mission: "", vision: "", social_media_links: [], profile_image: "", banner_image: "", subscription_status: null });
+  // Resolves from /org/:slug. orgId stays supported so the old
+  // /org/profile/:id URLs keep working via the redirect route.
+  const { orgId, slug } = useParams();
+  const navigate = useNavigate();
+  const [posts, setPosts] = useState([]);
+  const [postsLoading, setPostsLoading] = useState(false);
+  const [teamMembers, setTeamMembers] = useState([]);
+  const [teamLoading, setTeamLoading] = useState(false);
+  const [starred, setStarred] = useState(new Set());
+  const [currentUserId, setCurrentUserId] = useState(null);
+  const [targetOrgId, setTargetOrgId] = useState(null);
+  const [profileData, setProfileData] = useState({ name: "", description: "", website: "", company_size: "", industry: "", employee_count: null, company_type: "", founded_year: null, location: "", mission: "", vision: "", social_media_links: [], profile_image: "", banner_image: "", subscription_status: null });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -100,38 +124,95 @@ export default function OrganizationProfile() {
   useEffect(() => {
     const loadProfileData = async () => {
       try {
-        const userRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-        if (!userRes.ok) throw new Error("Failed to get user");
-        const userData = await userRes.json();
+        const userData = await api.get("/api/auth/me");
         const currentUserOrgId = userData.user.organization_id;
-        const targetOrgId = orgId || currentUserOrgId;
-        if (!targetOrgId) { setError("No organization found for this user"); return; }
-        setCanEdit(!orgId || parseInt(orgId) === currentUserOrgId);
-        const orgRes = await fetch(`${getBackendUrl()}/api/organizations/${targetOrgId}`, { credentials: "include", headers: getAuthHeaders() });
-        if (!orgRes.ok) throw new Error("Failed to load organization profile");
-        const orgData = await orgRes.json();
-        setProfileData({ name: orgData.name || "", description: orgData.description || "", website: orgData.website || "", company_size: orgData.company_size || "", industry: orgData.industry || "", mission: orgData.mission || "", vision: orgData.vision || "", social_media_links: orgData.social_media_links || [], profile_image: orgData.profile_image || "", banner_image: orgData.banner_image || "", subscription_status: orgData.subscription_status || null });
+
+        // Slug form is the canonical URL, so resolve it to an id first and
+        // keep the rest of this component working off ids internally.
+        let resolvedId = orgId ? parseInt(orgId, 10) : null;
+        if (!resolvedId && slug) {
+          const slugged = await api.get(
+            `/api/organizations/by-slug/${encodeURIComponent(slug)}`
+          );
+          resolvedId = slugged.id;
+        }
+        const targetId = resolvedId || currentUserOrgId;
+        if (!targetId) { setError("No organization found for this user"); return; }
+        setTargetOrgId(targetId);
+        setCurrentUserId(userData.user.id || null);
+        // Edit rights are "is this my page", decided on the resolved id. With no
+        // id at all (bare /org/profile) we fall back to the caller's own page.
+        setCanEdit(resolvedId ? resolvedId === currentUserOrgId : true);
+        const orgData = await api.get(`/api/organizations/${targetId}`);
+        setProfileData({ name: orgData.name || "", description: orgData.description || "", website: orgData.website || "", company_size: orgData.company_size || "", industry: orgData.industry || "", employee_count: orgData.employee_count ?? null, company_type: orgData.company_type || "", founded_year: orgData.founded_year ?? null, location: orgData.location || "", mission: orgData.mission || "", vision: orgData.vision || "", social_media_links: orgData.social_media_links || [], profile_image: orgData.profile_image || "", banner_image: orgData.banner_image || "", subscription_status: orgData.subscription_status || null });
       } catch (e) {
         setError("Failed to load profile data");
       } finally { setLoading(false); }
     };
     loadProfileData();
-  }, [orgId]);
+  }, [orgId, slug]);
+
+  useEffect(() => {
+    const id = orgId || targetOrgId;
+    if (!id) return;
+    const fetchPosts = async () => {
+      setPostsLoading(true);
+      try {
+        setPosts(await api.get(`/api/organizations/${id}/posts`));
+      } catch (e) { console.error("Failed to load posts:", e); }
+      finally { setPostsLoading(false); }
+    };
+    fetchPosts();
+  }, [orgId, targetOrgId]);
+
+  useEffect(() => {
+    if (!targetOrgId) return;
+    const fetchTeam = async () => {
+      setTeamLoading(true);
+      try {
+        const members = await api.get(`/api/organizations/${targetOrgId}/team-members`);
+        setTeamMembers(Array.isArray(members) ? members : []);
+        // Pre-check starred state so stars render correctly on first paint
+        if (currentUserId && Array.isArray(members) && members.length > 0) {
+          const checks = await Promise.all(members.map((m) => {
+            const uid = m.user?.id;
+            if (!uid) return null;
+            return api.get(`/api/users/${currentUserId}/is-favorite/${uid}`)
+              .then((d) => (d && d.favorited ? uid : null))
+              .catch(() => null);
+          }));
+          setStarred(new Set(checks.filter(Boolean)));
+        }
+      } catch (e) { console.error("Failed to load team:", e); }
+      finally { setTeamLoading(false); }
+    };
+    fetchTeam();
+  }, [targetOrgId, currentUserId]);
+
+  const toggleStar = async (targetUserId) => {
+    if (!currentUserId || !targetUserId) return;
+    const wasStarred = starred.has(targetUserId);
+    setStarred((prev) => { const n = new Set(prev); if (wasStarred) n.delete(targetUserId); else n.add(targetUserId); return n; });
+    try {
+      const data = await api.post(`/api/users/${currentUserId}/toggle-favorite/${targetUserId}`);
+      setStarred((prev) => { const n = new Set(prev); if (data.favorited) n.add(targetUserId); else n.delete(targetUserId); return n; });
+    } catch {
+      setStarred((prev) => { const n = new Set(prev); if (wasStarred) n.add(targetUserId); else n.delete(targetUserId); return n; });
+    }
+  };
 
   const saveBasicInfo = async (data) => {
     if (!canEdit) return;
     setSaving(true);
     try {
-      const userRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-      const userData = await userRes.json();
+      const userData = await api.get("/api/auth/me");
       const targetOrgId = orgId || userData.user.organization_id;
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${targetOrgId}`, { method: "PUT", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify({ name: data.name, description: data.description, website: data.website }) });
-      if (res.ok) {
-        const result = await res.json();
-        setProfileData((p) => ({ ...p, name: result.name, description: result.description, website: result.website }));
-        setEditingSection(null);
-      } else setError("Failed to save basic info");
-    } catch { setError("Network error. Please try again."); }
+      const result = await api.put(`/api/organizations/${targetOrgId}`, { name: data.name, description: data.description, website: data.website });
+      setProfileData((p) => ({ ...p, name: result.name, description: result.description, website: result.website }));
+      setEditingSection(null);
+    } catch (err) {
+      setError(err.status === 0 ? "Network error. Please try again." : err.message || "Failed to save basic info");
+    }
     finally { setSaving(false); }
   };
 
@@ -139,16 +220,14 @@ export default function OrganizationProfile() {
     if (!canEdit) return;
     setSaving(true);
     try {
-      const userRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-      const userData = await userRes.json();
+      const userData = await api.get("/api/auth/me");
       const targetOrgId = orgId || userData.user.organization_id;
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${targetOrgId}/profile`, { method: "PUT", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify({ company_size: data.company_size, industry: data.industry, mission: data.mission, vision: data.vision }) });
-      if (res.ok) {
-        const result = await res.json();
-        setProfileData((p) => ({ ...p, company_size: result.company_size, industry: result.industry, mission: result.mission, vision: result.vision }));
-        setEditingSection(null);
-      } else setError("Failed to save extended profile");
-    } catch { setError("Network error. Please try again."); }
+      const result = await api.put(`/api/organizations/${targetOrgId}/profile`, { company_size: data.company_size, company_type: data.company_type, employee_count: data.employee_count, founded_year: data.founded_year, industry: data.industry, location: data.location, mission: data.mission, vision: data.vision });
+      setProfileData((p) => ({ ...p, company_size: result.company_size, company_type: result.company_type, employee_count: result.employee_count, founded_year: result.founded_year, industry: result.industry, location: result.location, mission: result.mission, vision: result.vision }));
+      setEditingSection(null);
+    } catch (err) {
+      setError(err.status === 0 ? "Network error. Please try again." : err.message || "Failed to save extended profile");
+    }
     finally { setSaving(false); }
   };
 
@@ -156,16 +235,14 @@ export default function OrganizationProfile() {
     if (!canEdit) return;
     setSaving(true);
     try {
-      const userRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-      const userData = await userRes.json();
+      const userData = await api.get("/api/auth/me");
       const targetOrgId = orgId || userData.user.organization_id;
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${targetOrgId}/profile`, { method: "PUT", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify({ social_media_links: links }) });
-      if (res.ok) {
-        const result = await res.json();
-        setProfileData((p) => ({ ...p, social_media_links: result.social_media_links || [] }));
-        setEditingSection(null);
-      } else setError("Failed to save social media links");
-    } catch { setError("Network error. Please try again."); }
+      const result = await api.put(`/api/organizations/${targetOrgId}/profile`, { social_media_links: links });
+      setProfileData((p) => ({ ...p, social_media_links: result.social_media_links || [] }));
+      setEditingSection(null);
+    } catch (err) {
+      setError(err.status === 0 ? "Network error. Please try again." : err.message || "Failed to save social media links");
+    }
     finally { setSaving(false); }
   };
 
@@ -173,21 +250,16 @@ export default function OrganizationProfile() {
     if (!canEdit) return;
     setUploadingImage(true);
     try {
-      const userRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-      const userData = await userRes.json();
+      const userData = await api.get("/api/auth/me");
       const targetOrgId = orgId || userData.user.organization_id;
       const formData = new FormData();
       formData.append(imageType === "profile" ? "profile_image" : "banner_image", file);
-      const endpoint = imageType === "profile" ? `${getBackendUrl()}/api/organizations/${targetOrgId}/upload-profile-image` : `${getBackendUrl()}/api/organizations/${targetOrgId}/upload-banner-image`;
-      const res = await fetch(endpoint, { method: "POST", headers: getAuthHeaders(), credentials: "include", body: formData });
-      if (res.ok) {
-        const result = await res.json();
-        setProfileData((p) => ({ ...p, [imageType === "profile" ? "profile_image" : "banner_image"]: result[imageType === "profile" ? "profile_image" : "banner_image"] }));
-      } else {
-        const err = await res.json();
-        setError(err.error || `Failed to upload ${imageType} image`);
-      }
-    } catch { setError("Network error. Please try again."); }
+      const endpoint = imageType === "profile" ? `/api/organizations/${targetOrgId}/upload-profile-image` : `/api/organizations/${targetOrgId}/upload-banner-image`;
+      const result = await api.post(endpoint, formData);
+      setProfileData((p) => ({ ...p, [imageType === "profile" ? "profile_image" : "banner_image"]: result[imageType === "profile" ? "profile_image" : "banner_image"] }));
+    } catch (err) {
+      setError(err.status === 0 ? "Network error. Please try again." : err.message || `Failed to upload ${imageType} image`);
+    }
     finally { setUploadingImage(false); }
   };
 
@@ -195,13 +267,13 @@ export default function OrganizationProfile() {
     if (!canEdit) return;
     setSaving(true);
     try {
-      const userRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-      const userData = await userRes.json();
+      const userData = await api.get("/api/auth/me");
       const targetOrgId = orgId || userData.user.organization_id;
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${targetOrgId}/profile`, { method: "PUT", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify({ [imageType === "profile" ? "profile_image" : "banner_image"]: null }) });
-      if (res.ok) setProfileData((p) => ({ ...p, [imageType === "profile" ? "profile_image" : "banner_image"]: "" }));
-      else setError(`Failed to remove ${imageType} image`);
-    } catch { setError("Network error. Please try again."); }
+      await api.put(`/api/organizations/${targetOrgId}/profile`, { [imageType === "profile" ? "profile_image" : "banner_image"]: null });
+      setProfileData((p) => ({ ...p, [imageType === "profile" ? "profile_image" : "banner_image"]: "" }));
+    } catch (err) {
+      setError(err.status === 0 ? "Network error. Please try again." : err.message || `Failed to remove ${imageType} image`);
+    }
     finally { setSaving(false); }
   };
 
@@ -215,13 +287,9 @@ export default function OrganizationProfile() {
 
   if (loading) {
     return (
-      <DashboardLayout sidebarItems={sidebarItems}>
-        <div className="space-y-4">
-          <div className="rounded-2xl bg-gray-900 h-64 animate-pulse" />
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="bg-white border border-gray-200 h-48 animate-pulse" />
-            <div className="bg-white border border-gray-200 h-48 animate-pulse" />
-          </div>
+      <DashboardLayout >
+        <div className="flex min-h-[60vh] items-center justify-center">
+          <MenteeLoader size={72} text="Loading organization…" />
         </div>
       </DashboardLayout>
     );
@@ -230,7 +298,7 @@ export default function OrganizationProfile() {
   const isPaid = profileData.subscription_status?.is_paid_active;
 
   return (
-    <DashboardLayout sidebarItems={sidebarItems}>
+    <DashboardLayout >
       {error && (
         <div className="mb-6 bg-red-50 border border-red-200 px-4 py-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 text-sm text-red-700"><FiX className="w-5 h-5" />{error}</div>
@@ -294,9 +362,10 @@ export default function OrganizationProfile() {
               </div>
               <p className="text-sm text-gray-600 mt-1 line-clamp-2">{profileData.description || "No description yet"}</p>
               {profileData.website && <a href={profileData.website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm text-blue-600 hover:text-blue-700 mt-1"><FiGlobe className="w-3.5 h-3.5" />{profileData.website}</a>}
-              <div className="mt-3 flex flex-wrap gap-1.5">
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 {profileData.industry && <span className="text-xs bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-1 flex items-center gap-1"><FiBriefcase className="w-3 h-3" />{profileData.industry}</span>}
                 {profileData.company_size && <span className="text-xs bg-gray-50 text-gray-700 border border-gray-200 px-2.5 py-1 flex items-center gap-1"><FiUsers className="w-3 h-3" />{profileData.company_size}</span>}
+                {!canEdit && orgId && <FollowButton orgId={parseInt(orgId)} />}
               </div>
             </div>
           </div>
@@ -345,6 +414,10 @@ export default function OrganizationProfile() {
             <div className="grid grid-cols-2 gap-4">
               <div><p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Company size</p><p className="text-sm text-gray-900 mt-1">{profileData.company_size || "Not set"}</p></div>
               <div><p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Industry</p><p className="text-sm text-gray-900 mt-1">{profileData.industry || "Not set"}</p></div>
+              <div><p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Employees</p><p className="text-sm text-gray-900 mt-1">{profileData.employee_count ?? "Not set"}</p></div>
+              <div><p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Company type</p><p className="text-sm text-gray-900 mt-1">{COMPANY_TYPE_LABELS[profileData.company_type] || "Not set"}</p></div>
+              <div><p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Founded</p><p className="text-sm text-gray-900 mt-1">{profileData.founded_year || "Not set"}</p></div>
+              <div><p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Address</p><p className="text-sm text-gray-900 mt-1 break-words">{profileData.location || "Not set"}</p></div>
             </div>
             <div><p className="text-xs font-medium text-gray-500 uppercase tracking-wider flex items-center gap-1"><FiTarget className="w-3 h-3" /> Mission</p><p className="text-sm text-gray-700 mt-1 leading-relaxed">{profileData.mission || "Not set"}</p></div>
             <div><p className="text-xs font-medium text-gray-500 uppercase tracking-wider flex items-center gap-1"><FiEye className="w-3 h-3" /> Vision</p><p className="text-sm text-gray-700 mt-1 leading-relaxed">{profileData.vision || "Not set"}</p></div>
@@ -381,6 +454,147 @@ export default function OrganizationProfile() {
         </div>
       </div>
 
+        {/* Open jobs & openings */}
+        <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
+          <div className="px-6 py-5 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-gray-50 to-white">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 bg-blue-100 text-blue-600 flex items-center justify-center rounded-lg shadow-sm">
+                <FiBriefcase className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-gray-900 leading-tight">Open jobs & openings</h3>
+                <p className="text-xs text-gray-500 mt-0.5">Active positions from this organization</p>
+              </div>
+            </div>
+            <span className="text-xs font-semibold bg-blue-600 text-white px-3 py-1 rounded-full shadow-sm">{posts.length} open</span>
+          </div>
+          <div className="divide-y divide-gray-100">
+            {postsLoading ? (
+              <div className="flex justify-center items-center py-10"><div className="animate-spin h-8 w-8 border-3 border-blue-200 border-t-blue-600 rounded-full" /></div>
+            ) : posts.length === 0 ? (
+              <div className="text-center py-12 px-6">
+                <div className="w-16 h-16 bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-100 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-sm">
+                  <FiBriefcase className="w-8 h-8 text-blue-300" />
+                </div>
+                <h4 className="text-base font-semibold text-gray-900">No open positions</h4>
+                <p className="text-sm text-gray-500 mt-1">This organization has no active job posts at the moment.</p>
+              </div>
+            ) : (
+              posts.map((post) => {
+                const deadlineSoon = post.application_deadline ? (new Date(post.application_deadline) - new Date()) / (1000 * 60 * 60 * 24) <= 7 && (new Date(post.application_deadline) - new Date()) / (1000 * 60 * 60 * 24) >= 0 : false;
+                return (
+                  <Link key={post.id} to={postPath(post)} className="block hover:bg-gradient-to-r hover:from-blue-50/30 hover:to-indigo-50/20 transition-all duration-200 group/card">
+                    <div className="p-5 flex flex-col md:flex-row md:items-start gap-4 md:gap-6">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-1.5">
+                          <h4 className="text-base font-bold text-gray-900 group-hover/card:text-blue-700 transition-colors truncate">{post.title}</h4>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wide shadow-sm ${post.status === "active" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-gray-50 text-gray-500 border border-gray-200"}`}>{post.status || "active"}</span>
+                          {deadlineSoon && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 shadow-sm">Closing soon</span>}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 mb-2">
+                          <span className="inline-flex items-center gap-1 bg-gray-50 border border-gray-200 px-2 py-0.5 rounded-full text-gray-700 font-medium"><FiTag className="w-3 h-3" /> {post.category || "General"}</span>
+                          <span className="inline-flex items-center gap-1 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full text-blue-700 font-medium"><FiBriefcase className="w-3 h-3" /> {post.employment_type || "Full-time"}</span>
+                        </div>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
+                          {post.location && <span className="flex items-center gap-1"><FiMapPin className="w-3 h-3 text-gray-400" /> {post.location}</span>}
+                          {(post.salary_min || post.salary_max) && <span className="flex items-center gap-1 font-medium text-emerald-600"><FiDollarSign className="w-3 h-3" /> {post.salary_currency || "USD"}{post.salary_min ? new Intl.NumberFormat().format(post.salary_min) : ""}{post.salary_max ? " - " + new Intl.NumberFormat().format(post.salary_max) : ""}</span>}
+                        </div>
+                      </div>
+                      <div className="flex md:flex-col md:items-end gap-2 md:gap-1 shrink-0 md:w-44">
+                        {post.application_deadline && (
+                          <p className={`text-xs font-medium ${deadlineSoon ? "text-amber-600" : "text-gray-500"}`}>
+                            Apply by {new Date(post.application_deadline).toLocaleDateString()}
+                          </p>
+                        )}
+                        <span className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-xs font-semibold rounded-lg shadow-sm shadow-blue-600/20 cursor-pointer hover:bg-blue-700 transition-colors active:scale-[0.98]">
+                          View details <FiArrowRight className="w-3 h-3" />
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* People who work here */}
+        <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm mt-6">
+          <div className="px-6 py-5 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-gray-50 to-white">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 bg-blue-100 text-blue-600 flex items-center justify-center rounded-lg shadow-sm">
+                <FiUsers className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-gray-900 leading-tight">People who work here</h3>
+                <p className="text-xs text-gray-500 mt-0.5">Team members at this organization</p>
+              </div>
+            </div>
+            <span className="text-xs font-semibold bg-blue-600 text-white px-3 py-1 rounded-full shadow-sm">{teamMembers.length}</span>
+          </div>
+          {teamLoading ? (
+            <div className="flex justify-center items-center py-10"><div className="animate-spin h-8 w-8 border-3 border-blue-200 border-t-blue-600 rounded-full" /></div>
+          ) : teamMembers.length === 0 ? (
+            <div className="text-center py-12 px-6">
+              <div className="w-16 h-16 bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-100 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-sm">
+                <FiUsers className="w-8 h-8 text-blue-300" />
+              </div>
+              <h4 className="text-base font-semibold text-gray-900">No team members yet</h4>
+              <p className="text-sm text-gray-500 mt-1">Nobody is listed as working here right now.</p>
+            </div>
+          ) : (
+            <div className="p-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              {teamMembers.map((member) => {
+                const uid = member.user?.id;
+                const name = member.user?.name || "Unnamed";
+                const isStarred = uid != null && starred.has(uid);
+                const photo = member.user?.profile_picture ? getUploadUrl(member.user.profile_picture) : null;
+                return (
+                  <div key={member.id} className="border border-gray-200 rounded-xl p-3 text-center hover:border-blue-200 hover:shadow-sm transition-all bg-white">
+                    <div className="relative w-14 h-14 mx-auto">
+                      <div className="absolute inset-0 rounded-xl bg-gray-900 text-white flex items-center justify-center text-lg font-bold">
+                        {name.charAt(0).toUpperCase()}
+                      </div>
+                      {photo && (
+                        <img
+                          src={photo}
+                          alt={name}
+                          onError={(e) => { e.currentTarget.style.display = "none"; }}
+                          className="absolute inset-0 w-14 h-14 rounded-xl object-cover border border-gray-200 bg-white"
+                        />
+                      )}
+                    </div>
+                    <p className="text-[13px] font-semibold text-gray-900 mt-2 leading-tight truncate">{name}</p>
+                    {member.user?.headline && (
+                      <p className="text-[11px] text-gray-600 truncate mt-px font-medium">{member.user.headline}</p>
+                    )}
+                    <div className="mt-1.5 flex flex-wrap justify-center gap-1">
+                      {member.role && (
+                        <span className="inline-block text-[10px] font-semibold bg-gray-100 text-gray-500 border border-gray-200 px-1.5 py-px rounded-full">{member.role}</span>
+                      )}
+                      <EmploymentBadge status={member.user?.employment_status} className="!px-1.5 !py-px !text-[10px]" />
+                    </div>
+                    <button
+                      onClick={() => uid && navigate(`/org/user/${uid}`)}
+                      disabled={!uid}
+                      className="mt-2 w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 bg-white border border-gray-200 text-[11px] font-semibold text-blue-600 hover:bg-blue-50 rounded-md disabled:opacity-50"
+                    >
+                      <FiEye className="w-3 h-3" /> Visit profile
+                    </button>
+                    <button
+                      onClick={() => uid && toggleStar(uid)}
+                      disabled={!uid || !currentUserId}
+                      title={isStarred ? "Unstar" : "Star this person"}
+                      className={`mt-1.5 w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 border text-[11px] font-semibold rounded-md transition-colors disabled:opacity-50 ${isStarred ? "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100" : "bg-white text-gray-500 border-gray-200 hover:text-amber-600 hover:border-amber-200 hover:bg-amber-50/50"}`}>
+                      <FiStar className={`w-3.5 h-3.5 ${isStarred ? "fill-amber-500 text-amber-500" : ""}`} /> {isStarred ? "Starred" : "Star"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
       {editingSection === "basic" && (
         <Modal isOpen={true} onClose={() => setEditingSection(null)}>
           <h2 className="text-sm font-semibold text-gray-900 mb-4">Edit basic information</h2>
@@ -400,18 +614,24 @@ export default function OrganizationProfile() {
       {editingSection === "extended" && (
         <Modal isOpen={true} onClose={() => setEditingSection(null)}>
           <h2 className="text-sm font-semibold text-gray-900 mb-4">Edit extended profile</h2>
-          <form onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.target); saveExtendedProfile({ company_size: fd.get("company_size"), industry: fd.get("industry"), mission: fd.get("mission"), vision: fd.get("vision") }); }}>
+          <form onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.target); saveExtendedProfile({ company_size: fd.get("company_size"), company_type: fd.get("company_type"), employee_count: fd.get("employee_count"), founded_year: fd.get("founded_year"), industry: fd.get("industry"), location: fd.get("location"), mission: fd.get("mission"), vision: fd.get("vision") }); }}>
             <div className="space-y-3">
-              <select name="company_size" defaultValue={profileData.company_size} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white">
-                <option value="">Select size</option>
-                <option value="1-10">1-10</option>
-                <option value="11-50">11-50</option>
-                <option value="51-200">51-200</option>
-                <option value="201-500">201-500</option>
-                <option value="501-1000">501-1000</option>
-                <option value="1000+">1000+</option>
-              </select>
+              <div className="grid grid-cols-2 gap-3">
+                <select name="company_size" defaultValue={profileData.company_size} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white">
+                  <option value="">Company size</option>
+                  {COMPANY_SIZE_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+                <select name="company_type" defaultValue={profileData.company_type} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white">
+                  <option value="">Company type</option>
+                  {Object.entries(COMPANY_TYPE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <input name="employee_count" type="number" min="1" defaultValue={profileData.employee_count ?? ""} placeholder="Employees" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
+                <input name="founded_year" type="number" min="1800" max={new Date().getFullYear()} defaultValue={profileData.founded_year ?? ""} placeholder="Founded year" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
+              </div>
               <input name="industry" defaultValue={profileData.industry} placeholder="Industry" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
+              <input name="location" defaultValue={profileData.location} placeholder="Address (City, Country)" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
               <textarea name="mission" defaultValue={profileData.mission} rows={3} placeholder="Mission" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white resize-none" />
               <textarea name="vision" defaultValue={profileData.vision} rows={3} placeholder="Vision" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white resize-none" />
             </div>

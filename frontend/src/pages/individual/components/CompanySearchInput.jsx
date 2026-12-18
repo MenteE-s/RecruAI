@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { FiBriefcase, FiLoader } from "react-icons/fi";
-import { getBackendUrl, getUploadUrl, getAuthHeaders } from "../../../utils/auth";
+import { getUploadUrl } from "../../../utils/auth";
+import { api } from "../../../utils/apiClient";
 
 /**
  * LinkedIn-style company input: typing searches platform organizations,
@@ -43,15 +44,11 @@ export default function CompanySearchInput({
     timer.current = setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await fetch(
-          `${getBackendUrl()}/api/organizations/suggest?q=${encodeURIComponent(value.trim())}&limit=8`,
-          { credentials: "include", headers: getAuthHeaders() }
+        const data = await api.get(
+          `/api/organizations/suggest?q=${encodeURIComponent(value.trim())}&limit=8`
         );
-        if (res.ok) {
-          const data = await res.json();
-          setResults(Array.isArray(data) ? data : []);
-          setOpen(true);
-        }
+        setResults(Array.isArray(data) ? data : []);
+        setOpen(true);
       } catch { /* keep free text on network failure */ }
       finally { setLoading(false); }
     }, 250);

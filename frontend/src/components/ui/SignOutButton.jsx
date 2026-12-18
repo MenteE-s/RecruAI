@@ -2,7 +2,8 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { FiLogOut } from "react-icons/fi";
-import { getBackendUrl, clearLocalAuth } from "../../utils/auth";
+import { clearLocalAuth } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 
 const VARIANT_STYLES = {
   // Solid red button for navbars
@@ -17,7 +18,7 @@ const VARIANT_STYLES = {
  * Shared red sign-out button with a "Want to sign out?" confirm dialog.
  * `onSignedOut` runs after local auth is cleared (e.g. to flip navbar state).
  */
-export default function SignOutButton({ variant = "solid", className = "", onSignedOut }) {
+export default function SignOutButton({ variant = "solid", className = "", iconOnly = false, onSignedOut }) {
   const navigate = useNavigate();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -26,10 +27,7 @@ export default function SignOutButton({ variant = "solid", className = "", onSig
     if (signingOut) return;
     setSigningOut(true);
     try {
-      await fetch(`${getBackendUrl()}/api/auth/logout`, {
-        method: "POST",
-        credentials: "include",
-      });
+      await api.post("/api/auth/logout");
     } catch (e) {
       // ignore network errors — still clear local session
     }
@@ -47,14 +45,17 @@ export default function SignOutButton({ variant = "solid", className = "", onSig
 
   return (
     <>
-      <button onClick={() => setConfirmOpen(true)} className={VARIANT_STYLES[variant] || VARIANT_STYLES.solid}>
-        <FiLogOut className={variant === "sidebar" ? "w-5 h-5 shrink-0" : "w-4 h-4"} />
-        <span>Sign out</span>
+      <button
+        onClick={() => setConfirmOpen(true)}
+        title={iconOnly ? "Sign out" : undefined}
+        className={`${VARIANT_STYLES[variant] || VARIANT_STYLES.solid} ${className} ${iconOnly ? "md:justify-center md:px-0" : ""}`}>
+        <FiLogOut className={variant === "sidebar" ? "w-4 h-4 shrink-0" : "w-3 h-3"} />
+        <span className={iconOnly ? "md:hidden" : ""}>Sign out</span>
       </button>
 
       {confirmOpen &&
         createPortal(
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm">
+          <div data-signout-dialog="true" className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm">
             <div className="bg-white w-full max-w-sm border border-gray-200 p-6">
               <h3 className="text-lg font-semibold text-gray-900">Want to sign out?</h3>
               <p className="text-sm text-gray-600 mt-2">

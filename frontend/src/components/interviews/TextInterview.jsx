@@ -1,10 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import Card from "../ui/Card";
+import SafeMarkdown from "../ui/SafeMarkdown";
 import ThinkingDisplay from "./ThinkingDisplay";
 import { formatTime as formatTimeTz } from "../../utils/timezone";
-import { getBackendUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 
 const TextInterview = ({
   interviewId,
@@ -20,7 +18,7 @@ const TextInterview = ({
   setShowThinking = () => {},
 }) => {
   const [newMessage, setNewMessage] = useState("");
-  const [isTyping, setIsTyping] = useState(false);
+  const [isTyping] = useState(false);
   const [timeRemaining, setTimeRemaining] = useState(null);
   const [isInterviewCompleted, setIsInterviewCompleted] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
@@ -95,21 +93,9 @@ const TextInterview = ({
   const handleCompleteInterview = async () => {
     setIsCompleting(true);
     try {
-      const response = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}/complete`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-        }
-      );
-
-      if (response.ok) {
-        // Redirect to analysis page after completion
-        window.location.href = `/interviews/${interviewId}/analysis`;
-      } else {
-        throw new Error("Failed to complete interview");
-      }
+      await api.post(`/api/interviews/${interviewId}/complete`);
+      // Redirect to analysis page after completion
+      window.location.href = `/in/interviews/${interviewId}/analysis`;
     } catch (error) {
       console.error("Error completing interview:", error);
       alert("Failed to complete interview. Please try again.");
@@ -202,8 +188,7 @@ const TextInterview = ({
                       : timeRemaining.startsWith("0")
                       ? "bg-yellow-100 text-yellow-800"
                       : "bg-green-100 text-green-800"
-                  }`}
-                >
+                  }`}>
                   {timeRemaining}
                 </div>
               </div>
@@ -235,15 +220,6 @@ const TextInterview = ({
             // Updated logic to match backend sender types: 'user' vs 'agent'
             const isAI =
               message.type === "agent" || message.type === "ai_response";
-            const isInterviewerMessage =
-              message.type === "interviewer_response" ||
-              (isInterviewer &&
-                message.type === "user" &&
-                message.userId === interviewData?.interviewer_id);
-
-            const isFromOtherParty = isInterviewer
-              ? message.type === "user"
-              : isAI || message.type === "interviewer_response";
 
             // Simplified: User's own messages on right, others on left
             // For Candidates (isInterviewer=false): 'user' messages are MINE (Right), 'agent'/'interviewer' on LEFT
@@ -264,14 +240,12 @@ const TextInterview = ({
                 key={message.id || index}
                 className={`flex items-start mb-4 ${
                   shouldShowOnRight ? "flex-row-reverse" : "flex-row"
-                }`}
-              >
+                }`}>
                 {/* Avatar */}
                 <div
                   className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-medium ${
                     shouldShowOnRight ? "bg-blue-600 ml-2" : "bg-gray-400 mr-2"
-                  }`}
-                >
+                  }`}>
                   {shouldShowOnRight
                     ? isInterviewer
                       ? "👤"
@@ -284,8 +258,7 @@ const TextInterview = ({
                 <div
                   className={`flex flex-col ${
                     shouldShowOnRight ? "items-end" : "items-start"
-                  } max-w-[75%]`}
-                >
+                  } max-w-[75%]`}>
                   {/* Sender name for received messages */}
                   {!shouldShowOnRight && (
                     <div className="text-xs text-gray-500 mb-1 px-1">
@@ -300,16 +273,12 @@ const TextInterview = ({
                       shouldShowOnRight
                         ? "bg-indigo-600 text-white rounded-tr-none"
                         : "bg-white text-gray-800 border border-gray-200 rounded-tl-none"
-                    }`}
-                  >
+                    }`}>
                     <div
                       className={`text-[15px] leading-relaxed markdown-content ${
                         shouldShowOnRight ? "prose-invert" : ""
-                      }`}
-                    >
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {message.content}
-                      </ReactMarkdown>
+                      }`}>
+                      <SafeMarkdown>{message.content}</SafeMarkdown>
                     </div>
                   </div>
 

@@ -1,7 +1,11 @@
 import { useState, useEffect } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getSidebarItems, verifyTokenWithServer, getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { verifyTokenWithServer } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import TimezoneSelector from "../../components/ui/TimezoneSelector";
+import PaymentMethods from "../../components/ui/PaymentMethods";
+import { BILLING_BETA_MESSAGE, BILLING_ENABLED } from "../../utils/billing";
+import OtpVerify from "../../components/auth/OtpVerify";
 import {
   FiSettings,
   FiCreditCard,
@@ -12,34 +16,47 @@ import {
   FiBriefcase,
   FiUsers,
   FiGlobe,
-  FiFileText,
   FiShield,
   FiTrash2,
   FiArrowRight,
-  FiDownload,
   FiPlus,
   FiTarget,
   FiMail,
+  FiEdit2,
 } from "react-icons/fi";
 
 export default function OrganizationSettings() {
-  const role = typeof window !== "undefined" ? localStorage.getItem("authRole") : null;
-  const plan = typeof window !== "undefined" ? localStorage.getItem("authPlan") : null;
-  const sidebarItems = getSidebarItems(role, plan);
+
   const [user, setUser] = useState(null);
   const [organization, setOrganization] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [teamMembers, setTeamMembers] = useState([]);
+  const [teamLoading, setTeamLoading] = useState(false);
+  const [showInvite, setShowInvite] = useState(false);
+  const [inviteForm, setInviteForm] = useState({ email: "", role: "Member" });
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [teamMsg, setTeamMsg] = useState(null);
+  const [emailForm, setEmailForm] = useState({ accountEmail: "", contactEmail: "", contactName: "" });
+  const [emailSaving, setEmailSaving] = useState(false);
+  const [emailMsg, setEmailMsg] = useState(null);
+  const [pendingEmail, setPendingEmail] = useState(null);
 
   useEffect(() => {
     const fetchData = async () => {
       try {
         const userData = await verifyTokenWithServer();
         setUser(userData);
+        let orgData = null;
         if (userData && userData.organization_id) {
-          const orgRes = await fetch(`${getBackendUrl()}/api/organizations/${userData.organization_id}`, { headers: getAuthHeaders() });
-          if (orgRes.ok) setOrganization(await orgRes.json());
+          orgData = await api.get(`/api/organizations/${userData.organization_id}`);
+          setOrganization(orgData);
         }
+        setEmailForm({
+          accountEmail: userData?.email || "",
+          contactEmail: orgData?.contact_email || "",
+          contactName: orgData?.contact_name || "",
+        });
       } catch (err) {
         console.error("Failed to fetch data:", err);
       } finally {
@@ -49,24 +66,168 @@ export default function OrganizationSettings() {
     fetchData();
   }, []);
 
+  useEffect(() => {
+    if (!organization?.id) return;
+    const fetchTeam = async () => {
+      setTeamLoading(true);
+      try {
+        setTeamMembers(
+          await api.get(`/api/organizations/${organization.id}/team-members`)
+        );
+      } catch (err) {
+        console.error("Failed to load team:", err);
+      } finally {
+        setTeamLoading(false);
+      }
+    };
+    fetchTeam();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [organization?.id]);
+
+  const handleInvite = async (e) => {
+    e.preventDefault();
+    if (!organization) return;
+    setInviteBusy(true);
+    setTeamMsg(null);
+    try {
+      const result = await api.post(
+        `/api/organizations/${organization.id}/invite`,
+        { email: inviteForm.email.trim(), role: inviteForm.role }
+      );
+      if (result.invitation) {
+        setTeamMsg({ type: "success", text: "Invitation email sent. They will appear here after accepting." });
+      } else {
+        setTeamMsg({ type: "success", text: "Invitation sent." });
+      }
+      setInviteForm({ email: "", role: "Member" });
+      setShowInvite(false);
+    } catch (err) {
+      console.error("Failed to invite team member:", err);
+      setTeamMsg({ type: "error", text: "Network error. Please try again." });
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  const handleRemoveMember = async (member) => {
+    if (!organization) return;
+    const label = member.user?.name || member.user?.email || "this member";
+    if (!window.confirm(`Remove ${label} from the team?`)) return;
+    try {
+      await api.del(`/api/organizations/${organization.id}/team-members/${member.id}`);
+      setTeamMembers((prev) => prev.filter((m) => m.id !== member.id));
+      setTeamMsg({ type: "success", text: "Team member removed." });
+    } catch (err) {
+      console.error("Failed to remove team member:", err);
+      setTeamMsg({ type: "error", text: "Network error. Please try again." });
+    }
+  };
+
+  const roleBadge = (role) => {
+    if (role === "Admin") return "bg-blue-50 text-blue-700 border-blue-200";
+    if (role === "Manager") return "bg-green-50 text-green-700 border-green-200";
+    return "bg-gray-50 text-gray-600 border-gray-200";
+  };
+
+  const [editingMemberId, setEditingMemberId] = useState(null);
+  const [editRole, setEditRole] = useState("Member");
+  const [roleBusy, setRoleBusy] = useState(false);
+
+  const handleSaveRole = async (member) => {
+    if (!organization) return;
+    const isSelf = user && member.user_id === user.id;
+    const adminCount = teamMembers.filter((m) => m.role === "Admin").length;
+    // Safety: never leave the org without an Admin.
+    if (isSelf && member.role === "Admin" && editRole !== "Admin" && adminCount <= 1) {
+      setTeamMsg({ type: "error", text: "You are the last Admin. Promote someone else before changing your role." });
+      return;
+    }
+    setRoleBusy(true);
+    try {
+      const result = await api.put(
+        `/api/organizations/${organization.id}/team-members/${member.id}`,
+        { role: editRole }
+      );
+      setTeamMembers((prev) => prev.map((m) => (m.id === member.id ? result : m)));
+      setEditingMemberId(null);
+      setTeamMsg({ type: "success", text: "Member role updated." });
+    } catch (err) {
+      console.error("Failed to update role:", err);
+      setTeamMsg({ type: "error", text: "Network error. Please try again." });
+    } finally {
+      setRoleBusy(false);
+    }
+  };
+
+  const handleEmailSave = async (e) => {
+    e.preventDefault();
+    setEmailSaving(true);
+    setEmailMsg(null);
+    try {
+      // 1) Organization contact email (shown to candidates) saves directly.
+      if (organization) {
+        try {
+          setOrganization(
+            await api.put(`/api/organizations/${organization.id}`, {
+              contact_email: emailForm.contactEmail.trim(),
+              contact_name: emailForm.contactName.trim(),
+            })
+          );
+        } catch (err) {
+          if (err.status === 0) throw err;
+          setEmailMsg({ type: "error", text: err.message || "Failed to update organization contact email." });
+          return;
+        }
+      }
+
+      // 2) Account email (login) changes only after proving the NEW address:
+      // send it a code, then apply on verification.
+      const newAccountEmail = emailForm.accountEmail.trim();
+      if (newAccountEmail && user && newAccountEmail !== user.email) {
+        try {
+          await api.post("/api/auth/email/change-request", { new_email: newAccountEmail });
+        } catch (err) {
+          setEmailMsg({ type: "error", text: err.message || "Could not send a verification code to the new address." });
+          return;
+        }
+        setPendingEmail(newAccountEmail);
+        setEmailMsg({ type: "success", text: `Organization details saved. Enter the code sent to ${newAccountEmail} to change your login email.` });
+        return;
+      }
+      setEmailMsg({ type: "success", text: "Email details updated successfully." });
+    } catch (err) {
+      console.error("Failed to update email details:", err);
+      setEmailMsg({ type: "error", text: "Network error. Please try again." });
+    } finally {
+      setEmailSaving(false);
+    }
+  };
+
+  const handleEmailVerified = (data) => {
+    if (data.user) {
+      setUser(data.user);
+      setEmailForm((p) => ({ ...p, accountEmail: data.user.email || p.accountEmail }));
+    }
+    setPendingEmail(null);
+    setEmailMsg({ type: "success", text: "Login email changed and verified." });
+  };
+
   const handleProfileUpdate = async (e) => {
     e.preventDefault();
     if (!organization) return;
     setSaving(true);
     try {
       const payload = { company_size: organization.company_size, industry: organization.industry, mission: organization.mission, vision: organization.vision, social_media_links: organization.social_media_links };
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organization.id}/profile`, {
-        method: "PUT",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        setOrganization(await res.json());
-        alert("Profile updated successfully!");
-      } else alert("Failed to update profile");
+      setOrganization(
+        await api.put(`/api/organizations/${organization.id}/profile`, payload)
+      );
+      alert("Profile updated successfully!");
     } catch (err) {
-      alert("Error updating profile");
+      alert(
+        err.status === 0
+          ? "Error updating profile"
+          : err.message || "Failed to update profile"
+      );
     } finally {
       setSaving(false);
     }
@@ -75,12 +236,16 @@ export default function OrganizationSettings() {
   const isPaid = organization?.subscription_status?.is_paid_active;
   const isTrial = organization?.subscription_status?.is_trial_active;
   const status = organization?.subscription_status;
-  const trialEnd = status?.trial_start_date ? new Date(new Date(status.trial_start_date).getTime() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString() : null;
+  const trialEnd = status?.trial_end_date
+    ? new Date(status.trial_end_date).toLocaleDateString()
+    : status?.trial_start_date
+      ? new Date(new Date(status.trial_start_date).getTime() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString()
+      : null;
 
   const orgName = organization?.name || user?.organization_name || "Organization";
 
   return (
-    <DashboardLayout sidebarItems={sidebarItems}>
+    <DashboardLayout >
       {/* Hero */}
       <div className="relative overflow-hidden rounded-2xl bg-gray-900 text-white mb-6">
         <div className="absolute inset-0 bg-gradient-to-br from-blue-600/20 via-transparent to-indigo-600/20" />
@@ -114,6 +279,81 @@ export default function OrganizationSettings() {
       </div>
 
       <div className="space-y-6">
+        {/* Email details */}
+        <div className="bg-white border border-gray-200">
+          <div className="px-6 py-4 border-b border-gray-100">
+            <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2"><FiMail className="w-4 h-4 text-gray-500" /> Email details</h3>
+            <p className="text-sm text-gray-500 mt-1">Your login email, plus the contact email candidates see on your organization profile.</p>
+          </div>
+          <form onSubmit={handleEmailSave} className="p-6 space-y-4">
+            {emailMsg && (
+              <div className={`px-4 py-3 text-sm border ${emailMsg.type === "success" ? "bg-green-50 border-green-200 text-green-700" : "bg-red-50 border-red-200 text-red-700"}`}>
+                {emailMsg.text}
+              </div>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1.5">Account email</label>
+                <div className="relative">
+                  <FiMail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
+                  <input
+                    type="email"
+                    required
+                    value={emailForm.accountEmail}
+                    onChange={(e) => { setEmailForm((p) => ({ ...p, accountEmail: e.target.value })); setPendingEmail(null); }}
+                    placeholder="you@company.com"
+                    className="w-full pl-9 pr-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white"
+                  />
+                </div>
+                <p className="text-xs text-gray-400 mt-1">Used for login and account notifications. Changing it sends a verification code to the new address first.</p>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1.5">Organization contact email</label>
+                <div className="relative">
+                  <FiMail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
+                  <input
+                    type="email"
+                    value={emailForm.contactEmail}
+                    onChange={(e) => setEmailForm((p) => ({ ...p, contactEmail: e.target.value }))}
+                    placeholder="careers@company.com"
+                    className="w-full pl-9 pr-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white"
+                  />
+                </div>
+                <p className="text-xs text-gray-400 mt-1">Shown to candidates on your public profile.</p>
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium text-gray-600 mb-1.5">Contact name</label>
+                <input
+                  type="text"
+                  value={emailForm.contactName}
+                  onChange={(e) => setEmailForm((p) => ({ ...p, contactName: e.target.value }))}
+                  placeholder="Hiring team"
+                  className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white"
+                />
+              </div>
+            </div>
+            <button type="submit" disabled={emailSaving} className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50">
+              {emailSaving ? "Saving…" : "Save email details"}
+            </button>
+            {pendingEmail && (
+              <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
+                <OtpVerify
+                  email={user?.email}
+                  displayEmail={pendingEmail}
+                  headline="Confirm your new email"
+                  subline={<>Enter the 6-digit code sent to <span className="font-semibold text-neutral-900">{pendingEmail}</span>. Your current address keeps working until then.</>}
+                  verifyPath="/api/auth/email/change-verify"
+                  requestPath="/api/auth/email/change-request"
+                  getVerifyBody={(code) => ({ new_email: pendingEmail, code })}
+                  getRequestBody={() => ({ new_email: pendingEmail })}
+                  onVerified={handleEmailVerified}
+                  onBack={() => setPendingEmail(null)}
+                />
+              </div>
+            )}
+          </form>
+        </div>
+
         {/* Organization Profile */}
         <div className="bg-white border border-gray-200">
           <div className="px-6 py-4 border-b border-gray-100">
@@ -183,7 +423,16 @@ export default function OrganizationSettings() {
               <p className="text-sm text-gray-500 mt-1 flex items-center gap-1.5"><span className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5">🪙 Tokens: {status?.tokens_used?.toLocaleString() || "0"}</span> {isPaid ? "Full access to advanced hiring tools" : isTrial ? `Trial — ${status?.features_accessible?.includes("all") ? "full features" : "limited features"}` : "Limited for small teams"}</p>
               {isTrial && trialEnd && <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 inline-flex items-center gap-1.5 px-2.5 py-1 mt-2"><FiClock className="w-3.5 h-3.5" /> Trial expires: {trialEnd}</p>}
             </div>
-            {!isPaid && <button className="px-6 py-3 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors">Upgrade to Pro <FiArrowRight className="w-4 h-4 inline ml-1" /></button>}
+            {!isPaid && BILLING_ENABLED && (
+              <button className="px-6 py-3 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors">
+                Upgrade to Pro <FiArrowRight className="w-4 h-4 inline ml-1" />
+              </button>
+            )}
+            {!isPaid && !BILLING_ENABLED && (
+              <span className="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2">
+                Paid upgrades are closed during the beta.
+              </span>
+            )}
           </div>
         </div>
 
@@ -199,54 +448,160 @@ export default function OrganizationSettings() {
             </div>
             <div className={`border p-5 ${isPaid ? "border-green-500 bg-green-50/50" : "border-gray-200 bg-white"}`}>
               <h4 className="text-sm font-semibold text-gray-900 flex items-center gap-2">Pro {isPaid && <span className="text-xs bg-green-600 text-white px-2 py-0.5">ACTIVE</span>}</h4>
-              <p className="text-2xl font-bold text-gray-900 mt-2">$29.99<span className="text-sm font-normal text-gray-500">/month</span></p>
+              <p className="text-2xl font-bold text-gray-900 mt-2">
+                {BILLING_ENABLED ? <>$29.99<span className="text-sm font-normal text-gray-500">/month</span></> : "Included during beta"}
+              </p>
               <ul className="mt-3 space-y-1.5 text-sm text-gray-600"><li className="flex gap-2"><FiCheckCircle className="w-4 h-4 text-green-600 shrink-0 mt-0.5" /> Unlimited team & AI matching</li><li className="flex gap-2"><FiCheckCircle className="w-4 h-4 text-green-600 shrink-0 mt-0.5" /> Advanced posting & full analytics</li><li className="flex gap-2"><FiCheckCircle className="w-4 h-4 text-green-600 shrink-0 mt-0.5" /> Integrations & API</li></ul>
-              {isPaid ? <span className="inline-flex mt-3 text-xs bg-green-600 text-white px-3 py-1.5 font-medium">Current plan</span> : <button className="mt-3 inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700">Upgrade now <FiArrowRight className="w-4 h-4" /></button>}
+              {isPaid ? (
+                <span className="inline-flex mt-3 text-xs bg-green-600 text-white px-3 py-1.5 font-medium">Current plan</span>
+              ) : BILLING_ENABLED ? (
+                <button className="mt-3 inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700">
+                  Upgrade now <FiArrowRight className="w-4 h-4" />
+                </button>
+              ) : (
+                <span className="mt-3 inline-flex text-xs text-gray-500">Paid upgrades are closed during the beta.</span>
+              )}
             </div>
           </div>
         </div>
 
         {/* Team */}
         <div className="bg-white border border-gray-200 p-6">
-          <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2"><FiUsers className="w-4 h-4 text-gray-500" /> Team management</h3>
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2"><FiUsers className="w-4 h-4 text-gray-500" /> Team management</h3>
+            <span className="text-xs text-gray-500">{teamMembers.length} {teamMembers.length === 1 ? "member" : "members"}</span>
+          </div>
+          {teamMsg && (
+            <div className={`mt-4 px-4 py-3 text-sm border ${teamMsg.type === "success" ? "bg-green-50 border-green-200 text-green-700" : "bg-red-50 border-red-200 text-red-700"}`}>
+              {teamMsg.text}
+            </div>
+          )}
           <div className="mt-4 space-y-2">
-            <div className="flex items-center justify-between p-4 border border-gray-200 hover:bg-gray-50">
-              <div>
-                <p className="text-sm font-medium text-gray-900">John Smith • Admin</p>
-                <p className="text-xs text-gray-500">john@company.com</p>
+            {teamLoading ? (
+              <div className="flex justify-center py-6"><div className="animate-spin h-6 w-6 border-2 border-gray-200 border-t-blue-600 rounded-full" /></div>
+            ) : teamMembers.length === 0 ? (
+              <div className="text-center py-6 border border-dashed border-gray-200 rounded-lg">
+                <FiUsers className="w-8 h-8 text-gray-300 mx-auto mb-2" />
+                <p className="text-sm text-gray-500">No team members yet</p>
+                <p className="text-xs text-gray-400 mt-1">Invite your first teammate below</p>
               </div>
-              <span className="text-xs bg-blue-50 text-blue-700 border border-blue-200 px-2 py-1">Admin</span>
-            </div>
-            <div className="flex items-center justify-between p-4 border border-gray-200 hover:bg-gray-50">
-              <div>
-                <p className="text-sm font-medium text-gray-900">Sarah Johnson • Hiring Manager</p>
-                <p className="text-xs text-gray-500">sarah@company.com</p>
-              </div>
-              <div className="flex gap-2"><span className="text-xs bg-green-50 text-green-700 border border-green-200 px-2 py-1">Manager</span><button className="text-xs bg-white border border-gray-200 px-3 py-1 hover:bg-gray-50">Edit</button></div>
-            </div>
-            <button className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50"><FiPlus className="w-4 h-4" /> Invite team member</button>
+            ) : (
+              teamMembers.map((member) => {
+                const isSelf = user && member.user_id === user.id;
+                const isEditing = editingMemberId === member.id;
+                return (
+                  <div key={member.id} className="flex items-center justify-between gap-3 p-4 border border-gray-200 hover:bg-gray-50">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-gray-900 truncate">
+                        {member.user?.name || member.user?.email || "Unknown"} • {member.role}
+                        {isSelf && <span className="ml-2 text-[10px] font-bold bg-gray-900 text-white px-2 py-0.5 rounded-full">YOU</span>}
+                      </p>
+                      <p className="text-xs text-gray-500 truncate">{member.user?.email}</p>
+                    </div>
+                    {isEditing ? (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <select
+                          value={editRole}
+                          onChange={(e) => setEditRole(e.target.value)}
+                          className="px-2 py-1.5 bg-white border border-gray-200 text-xs focus:outline-none focus:border-blue-500"
+                        >
+                          <option value="Member">Member</option>
+                          <option value="Manager">Manager</option>
+                          <option value="HR">HR</option>
+                          <option value="Admin">Admin</option>
+                        </select>
+                        <button onClick={() => handleSaveRole(member)} disabled={roleBusy} className="px-3 py-1.5 bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50">
+                          {roleBusy ? "Saving…" : "Save"}
+                        </button>
+                        <button onClick={() => setEditingMemberId(null)} className="px-3 py-1.5 bg-white border border-gray-200 text-xs font-medium text-gray-700 hover:bg-gray-50">
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className={`text-xs border px-2 py-1 ${roleBadge(member.role)}`}>{member.role}</span>
+                        <button
+                          onClick={() => { setEditingMemberId(member.id); setEditRole(member.role); setTeamMsg(null); }}
+                          title="Edit role"
+                          className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 border border-transparent hover:border-blue-200"
+                        >
+                          <FiEdit2 className="w-4 h-4" />
+                        </button>
+                        {!isSelf && (
+                          <button onClick={() => handleRemoveMember(member)} title="Remove from team" className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200">
+                            <FiTrash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+            {showInvite ? (
+              <form onSubmit={handleInvite} className="p-4 border border-blue-200 bg-blue-50/50 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1.5">Email address</label>
+                    <input
+                      type="email"
+                      required
+                      value={inviteForm.email}
+                      onChange={(e) => setInviteForm((p) => ({ ...p, email: e.target.value }))}
+                      placeholder="teammate@company.com"
+                      className="w-full px-3 py-2.5 bg-white border border-gray-200 text-sm focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1.5">Role</label>
+                    <select
+                      value={inviteForm.role}
+                      onChange={(e) => setInviteForm((p) => ({ ...p, role: e.target.value }))}
+                      className="w-full px-3 py-2.5 bg-white border border-gray-200 text-sm focus:outline-none focus:border-blue-500"
+                    >
+                      <option value="Member">Member</option>
+                      <option value="Manager">Manager</option>
+                      <option value="HR">HR</option>
+                      <option value="Admin">Admin</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <button type="submit" disabled={inviteBusy} className="px-4 py-2 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50">
+                    {inviteBusy ? "Inviting…" : "Send invite"}
+                  </button>
+                  <button type="button" onClick={() => setShowInvite(false)} className="px-4 py-2 bg-white border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <button onClick={() => { setShowInvite(true); setTeamMsg(null); }} className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50"><FiPlus className="w-4 h-4" /> Invite team member</button>
+            )}
           </div>
         </div>
 
         {/* Payment */}
         <div className="bg-white border border-gray-200 p-6">
           <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2"><FiCreditCard className="w-4 h-4 text-gray-500" /> Payment methods</h3>
-          <div className="mt-4 flex items-center justify-between p-4 border border-gray-200">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-blue-50 border border-blue-100 flex items-center justify-center"><FiCreditCard className="w-5 h-5 text-blue-600" /></div>
-              <div><p className="text-sm font-medium text-gray-900">•••• •••• •••• 4242</p><p className="text-xs text-gray-500">Expires 12/25</p></div>
-            </div>
-            <div className="flex gap-2"><button className="px-3 py-1.5 bg-white border border-gray-200 text-xs font-medium hover:bg-gray-50">Edit</button><button className="px-3 py-1.5 bg-white border border-red-200 text-xs font-medium text-red-600 hover:bg-red-50">Remove</button></div>
+          <div className="mt-4">
+            {BILLING_ENABLED ? (
+              <PaymentMethods storageKey={organization?.id ? `recruai_cards_org_${organization.id}` : "recruai_cards_org"} />
+            ) : (
+              <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2">
+                {BILLING_BETA_MESSAGE}
+              </p>
+            )}
           </div>
-          <button className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-gray-200 text-sm font-medium hover:bg-gray-50"><FiPlus className="w-4 h-4" /> Add payment method</button>
         </div>
 
         {/* Billing */}
         <div className="bg-white border border-gray-200 p-6">
           <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2"><FiClock className="w-4 h-4 text-gray-500" /> Billing history</h3>
-          <div className="mt-4 flex items-center justify-between p-4 border border-gray-200">
-            <div><p className="text-sm font-medium text-gray-900">Pro Plan — Monthly</p><p className="text-xs text-gray-500">November 1, 2024</p></div>
-            <div className="flex items-center gap-3"><p className="text-sm font-semibold text-gray-900">$29.99</p><button className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700"><FiDownload className="w-3.5 h-3.5" /> Download</button></div>
+          <div className="mt-4 text-center py-6 border border-dashed border-gray-200 rounded-lg">
+            <FiClock className="w-8 h-8 text-gray-300 mx-auto mb-2" />
+            <p className="text-sm text-gray-500">{BILLING_ENABLED ? "No invoices yet" : "Billing is not active during the beta"}</p>
+            <p className="text-xs text-gray-400 mt-1">{BILLING_ENABLED ? "Your billing history will appear here" : BILLING_BETA_MESSAGE}</p>
           </div>
         </div>
 
@@ -280,7 +635,7 @@ export default function OrganizationSettings() {
         <div className="bg-white border border-gray-200 p-6">
           <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2"><FiGlobe className="w-4 h-4 text-gray-500" /> Timezone settings</h3>
           <p className="text-sm text-gray-500 mt-1">Set your organization's timezone for all team members.</p>
-          <div className="mt-4"><TimezoneSelector organizationId={organization?.id} showCurrentTime={true} /></div>
+          <div className="mt-4"><TimezoneSelector organizationId={organization?.id} value={organization?.timezone} showCurrentTime={true} /></div>
         </div>
 
         {/* Danger */}

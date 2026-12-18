@@ -1,31 +1,29 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getSidebarItems, getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { formatDate } from "../../utils/timezone";
-import { FiBarChart2, FiTrendingUp, FiAward, FiUsers, FiTarget, FiFileText, FiCheckCircle, FiAlertTriangle, FiClock, FiArrowRight } from "react-icons/fi";
+import DualTime from "../../components/ui/DualTime";
+import { FiBarChart2, FiAward, FiUsers, FiTarget, FiCheckCircle, FiAlertTriangle, FiArrowRight } from "react-icons/fi";
 
 export default function OrganizationAnalytics() {
   const navigate = useNavigate();
-  const role = typeof window !== "undefined" ? localStorage.getItem("authRole") : null;
-  const plan = typeof window !== "undefined" ? localStorage.getItem("authPlan") : null;
-  const sidebarItems = getSidebarItems(role, plan);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
   const [orgId] = useState(1);
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { fetchInterviewAnalytics(); }, []);
 
   const fetchInterviewAnalytics = async () => {
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${orgId}/analytics`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) setAnalytics(await res.json());
+      setAnalytics(await api.get(`/api/organizations/${orgId}/analytics`));
     } catch (e) { console.error(e); } finally { setLoading(false); }
   };
 
   if (loading) {
     return (
-      <DashboardLayout sidebarItems={sidebarItems}>
+      <DashboardLayout >
         <div className="space-y-4">
           <div className="rounded-2xl bg-gray-900 h-48 animate-pulse" />
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -39,7 +37,7 @@ export default function OrganizationAnalytics() {
   const hasData = analytics && analytics.total_interviews_analyzed > 0;
 
   return (
-    <DashboardLayout sidebarItems={sidebarItems}>
+    <DashboardLayout >
       {/* Hero */}
       <div className="relative overflow-hidden rounded-2xl bg-gray-900 text-white mb-6">
         <div className="absolute inset-0 bg-gradient-to-br from-blue-600/20 via-transparent to-indigo-600/20" />
@@ -159,7 +157,7 @@ export default function OrganizationAnalytics() {
               <h3 className="text-sm font-semibold text-gray-900">Recent analyses</h3>
               <div className="mt-4 space-y-3">
                 {analytics.analytics.slice(0, 5).map((analysis) => (
-                  <div key={analysis.id} onClick={() => navigate(`/interviews/${analysis.interview_id}/analysis`)} className="border border-gray-200 p-4 hover:border-gray-300 hover:bg-gray-50 cursor-pointer flex items-center justify-between">
+                  <div key={analysis.id} onClick={() => navigate(`/in/interviews/${analysis.interview_id}/analysis`)} className="border border-gray-200 p-4 hover:border-gray-300 hover:bg-gray-50 cursor-pointer flex items-center justify-between">
                     <div>
                       <p className="text-sm font-medium text-gray-900">Interview #{analysis.interview_id}</p>
                       <p className="text-xs text-gray-500">{formatDate(analysis.created_at)}</p>
@@ -183,10 +181,10 @@ export default function OrganizationAnalytics() {
               <h3 className="text-sm font-semibold text-gray-900">Recent interviews</h3>
               <div className="mt-4 space-y-3">
                 {analytics.recent_interviews.slice(0, 5).map((interview) => (
-                  <div key={interview.id} onClick={() => navigate(`/interviews/${interview.id}/analysis`)} className="border border-gray-200 p-4 hover:bg-gray-50 cursor-pointer flex items-center justify-between">
+                  <div key={interview.id} onClick={() => navigate(`/in/interviews/${interview.id}/analysis`)} className="border border-gray-200 p-4 hover:bg-gray-50 cursor-pointer flex items-center justify-between">
                     <div>
                       <p className="text-sm font-medium text-gray-900">{interview.title || `Interview #${interview.id}`}</p>
-                      <p className="text-xs text-gray-500">{new Date(interview.scheduled_at).toLocaleDateString()} at {new Date(interview.scheduled_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} • {interview.duration_minutes} min • {interview.interview_type}</p>
+                      <p className="text-xs text-gray-500"><DualTime value={interview.scheduled_at_iso || interview.scheduled_at} otherTimezone={interview.candidate_timezone} otherLabel={interview.user_name} variant="compact" showRelative={false} /> • {interview.duration_minutes} min • {interview.interview_type}</p>
                       {interview.post_title && <p className="text-xs text-blue-600 mt-1">{interview.post_title}</p>}
                     </div>
                     <span className={`text-xs font-medium border px-2 py-1 ${interview.status === "completed" ? "bg-green-50 text-green-700 border-green-200" : interview.status === "cancelled" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>{interview.status}</span>

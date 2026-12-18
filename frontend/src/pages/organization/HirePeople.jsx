@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getSidebarItems, getBackendUrl, getUploadUrl, getAuthHeaders } from "../../utils/auth";
+import { getUploadUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { useToast } from "../../components/ui/ToastContext";
-import { FiUsers, FiSearch, FiEye, FiChevronDown, FiChevronUp, FiX, FiLoader, FiBriefcase, FiStar, FiMapPin, FiAward } from "react-icons/fi";
+import { FiUsers, FiSearch, FiEye, FiChevronDown, FiChevronUp, FiX, FiLoader, FiBriefcase } from "react-icons/fi";
+import EmploymentBadge, { employmentMeta } from "../../components/ui/EmploymentStatus";
 
 const MATCH_COLORS = {
   excellent: { badge: "bg-green-50 text-green-700 border-green-200", bar: "bg-green-600", dot: "bg-green-500" },
@@ -15,13 +17,11 @@ const MATCH_COLORS = {
 export default function HirePeople() {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const role = typeof window !== "undefined" ? localStorage.getItem("authRole") : null;
-  const plan = typeof window !== "undefined" ? localStorage.getItem("authPlan") : null;
-  const sidebarItems = getSidebarItems(role, plan);
+
   const [users, setUsers] = useState([]);
   const [filteredUsers, setFilteredUsers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [, setError] = useState(null);
   const [query, setQuery] = useState("");
   const [isSearching, setIsSearching] = useState(false);
   const [aiResults, setAiResults] = useState(null);
@@ -42,14 +42,14 @@ export default function HirePeople() {
   const loadUsers = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/users`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) {
-        const result = await res.json();
-        const individuals = (result.data || []).filter((u) => u.role === "individual");
-        setUsers(individuals); setFilteredUsers(individuals);
-      } else { setError("Failed to load users"); showToast("Failed to load candidates", "error"); }
-    } catch { setError("Network error. Please try again."); showToast("Network error. Please try again.", "error"); }
-    finally { setLoading(false); }
+      const result = await api.get("/api/users");
+      const individuals = (result.data || []).filter((u) => u.role === "individual");
+      setUsers(individuals); setFilteredUsers(individuals);
+    } catch (err) {
+      const message = err.status === 0 ? "Network error. Please try again." : err.message || "Failed to load users";
+      setError(message); showToast(message, "error");
+    } finally { setLoading(false); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { loadUsers(); }, [loadUsers]);
 
@@ -73,31 +73,29 @@ export default function HirePeople() {
     lastSearchedQuery.current = searchQuery;
     setExplanations({}); setExpandedRow(null); setIsSearching(true); setSearchMode(true); setCurrentPage(page);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/recommendations/search`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", ...getAuthHeaders() }, body: JSON.stringify({ query: searchQuery, top_k: 50, page, per_page: pageSize, min_similarity: 0.15, filters: { employment_status: emp || undefined, plan: pln || undefined, ...parseExpFilter(exp) } }) });
-      if (res.ok) {
-        const data = await res.json();
-        setAiResults(data.results || []);
-        setFilteredUsers(data.results || []);
-        setSearchTotal(data.total || 0);
-        setSearchTotalPages(data.total_pages || 1);
-        setCurrentPage(data.page || page);
-      }
-      else { showToast((await res.json().catch(() => ({}))).error || "Search failed. Try again.", "error"); setSearchMode(false); setAiResults(null); }
-    } catch { showToast("Search request failed. Is the backend running?", "error"); setSearchMode(false); setAiResults(null); }
+      const data = await api.post("/api/recommendations/search", { query: searchQuery, top_k: 50, page, per_page: pageSize, min_similarity: 0.15, filters: { employment_status: emp || undefined, plan: pln || undefined, ...parseExpFilter(exp) } });
+      setAiResults(data.results || []);
+      setFilteredUsers(data.results || []);
+      setSearchTotal(data.total || 0);
+      setSearchTotalPages(data.total_pages || 1);
+      setCurrentPage(data.page || page);
+    } catch (err) {
+      showToast(err.status === 0 ? "Search request failed. Is the backend running?" : err.message || "Search failed. Try again.", "error");
+      setSearchMode(false); setAiResults(null);
+    }
     finally { setIsSearching(false); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [empStatusFilter, expFilter, planFilter]);
 
   const loadExplanation = useCallback(async (userId, searchQuery) => {
     if (explainingUser) return;
     setExplainingUser(userId);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/recommendations/explain`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", ...getAuthHeaders() }, body: JSON.stringify({ user_id: userId, query: searchQuery }) });
-      if (res.ok) {
-        const data = await res.json();
-        setExplanations((prev) => ({ ...prev, [userId]: data }));
-      } else showToast("Failed to load AI analysis", "error");
-    } catch { showToast("Network error. Try again.", "error"); }
+      const data = await api.post("/api/recommendations/explain", { user_id: userId, query: searchQuery });
+      setExplanations((prev) => ({ ...prev, [userId]: data }));
+    } catch (err) { showToast(err.message || "Failed to load AI analysis", "error"); }
     finally { setExplainingUser(null); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -112,7 +110,7 @@ export default function HirePeople() {
   const totalPages = searchMode ? searchTotalPages : Math.max(1, Math.ceil(filteredUsers.length / pageSize));
   const paginated = searchMode ? filteredUsers : filteredUsers.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const clearSearch = () => { setQuery(""); setSearchMode(false); setAiResults(null); setExpandedRow(null); setExplanations({}); setSearchTotal(0); setSearchTotalPages(1); lastSearchedQuery.current = ""; lastSearchKey.current = ""; };
-  const viewProfile = (userId) => navigate(`/organization/user/${userId}`);
+  const viewProfile = (userId) => navigate(`/org/user/${userId}`);
   const getUserId = (c) => c.user_id || c.id;
   const MatchBadge = ({ level, similarity }) => {
     const colors = MATCH_COLORS[level] || MATCH_COLORS.poor;
@@ -128,11 +126,10 @@ export default function HirePeople() {
       </div>
     );
   };
-  const SkillTag = ({ skill }) => <span className="inline-flex items-center px-2 py-1 text-xs bg-blue-50 text-blue-700 border border-blue-200 mr-1 mb-1">{skill}</span>;
 
   if (loading) {
     return (
-      <DashboardLayout sidebarItems={sidebarItems}>
+      <DashboardLayout >
         <div className="space-y-4">
           <div className="rounded-2xl bg-gray-900 h-48 animate-pulse" />
           <div className="bg-white border border-gray-200 h-32 animate-pulse" />
@@ -143,7 +140,7 @@ export default function HirePeople() {
   }
 
   return (
-    <DashboardLayout sidebarItems={sidebarItems}>
+    <DashboardLayout >
       {/* Hero */}
       <div className="relative overflow-hidden rounded-2xl bg-gray-900 text-white mb-6">
         <div className="absolute inset-0 bg-gradient-to-br from-blue-600/20 via-transparent to-indigo-600/20" />
@@ -222,21 +219,20 @@ export default function HirePeople() {
                       <tr
                         key={cid}
                         onClick={() => viewProfile(cid)}
-                        className={`hover:bg-blue-50/50 cursor-pointer ${isExpanded ? "bg-blue-50/30" : ""}`}
-                      >
+                        className={`hover:bg-blue-50/50 cursor-pointer ${isExpanded ? "bg-blue-50/30" : ""}`}>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
                             <div className="shrink-0">
-                              {candidate.profile_picture ? <img src={getUploadUrl(candidate.profile_picture)} alt="" className="w-9 h-9 rounded-full object-cover border border-gray-200" /> : <div className="w-9 h-9 rounded-full bg-gray-900 text-white flex items-center justify-center text-sm font-bold">{(candidate.name || "?")[0].toUpperCase()}</div>}
+                              {candidate.profile_picture ? <img src={getUploadUrl(candidate.profile_picture)} alt="" loading="lazy" decoding="async" className={`w-9 h-9 rounded-full object-cover border border-gray-200 ring-2 ${employmentMeta(candidate.employment_status).ring}`} /> : <div className={`w-9 h-9 rounded-full bg-gray-900 text-white flex items-center justify-center text-sm font-bold ring-2 ${employmentMeta(candidate.employment_status).ring}`}>{(candidate.name || "?")[0].toUpperCase()}</div>}
                             </div>
                             <div>
                               <p className="text-sm font-medium text-gray-900">{candidate.name || "Anonymous"}</p>
-                              <p className="text-xs text-gray-500">{candidate.current_position || "—"}</p>
+                              <p className="text-xs text-gray-500">{candidate.headline || candidate.current_position || "—"}</p>
                             </div>
                           </div>
                         </td>
                         <td className="px-4 py-3 hidden md:table-cell">
-                          <span className={`inline-flex px-2 py-1 text-xs font-medium border ${candidate.employment_status === "unemployed" ? "bg-green-50 text-green-700 border-green-200" : candidate.employment_status === "working" || candidate.employment_status === "hired" ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-gray-50 text-gray-600 border-gray-200"}`}>{candidate.employment_status || "unknown"}</span>
+                          <EmploymentBadge status={candidate.employment_status} />
                         </td>
                         <td className="px-4 py-3 hidden lg:table-cell text-xs text-gray-600">
                           {candidate.experience_years ? `${candidate.experience_years.toFixed(1)} yrs` : "—"}
@@ -267,7 +263,7 @@ export default function HirePeople() {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                navigate(`/organization/candidate-analysis/${cid}`);
+                                navigate(`/org/candidate-analysis/${cid}`);
                               }}
                               className="p-1.5 text-green-600 hover:bg-green-50 border border-transparent hover:border-green-200"
                               title="Analysis"

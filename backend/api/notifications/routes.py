@@ -22,7 +22,7 @@ def get_notifications():
         # Get current user
         uid = get_jwt_identity()
         user_id = int(uid)
-        user = User.query.get(user_id)
+        user = db.session.get(User, user_id)
         if not user:
             return jsonify({"error": "user not found"}), 404
         # Get pagination parameters
@@ -62,26 +62,8 @@ def get_notifications():
         notifications = pagination_result['items']
         pagination = pagination_result['pagination']
 
-        # Format response
-        notification_data = []
-        for notification in notifications:
-            notification_data.append({
-                "id": notification.id,
-                "type": notification.type,
-                "title": notification.title,
-                "message": notification.message,
-                "is_read": notification.is_read,
-                "is_archived": notification.is_archived,
-                "is_favorited": notification.is_favorited,
-                "created_at": notification.created_at.isoformat() if notification.created_at else None,
-                "read_at": notification.read_at.isoformat() if notification.read_at else None,
-                "related_entities": {
-                    "user_id": notification.related_user_id,
-                    "organization_id": notification.related_organization_id,
-                    "interview_id": notification.related_interview_id,
-                    "application_id": notification.related_application_id,
-                }
-            })
+        # Format response (enriched: org logo + linked job included)
+        notification_data = [notification.to_dict() for notification in notifications]
 
         return paginated_response(notification_data, pagination), 200
 
@@ -98,7 +80,7 @@ def mark_notification_read(notification_id):
         # Get current user
         uid = get_jwt_identity()
         user_id = int(uid)
-        user = User.query.get(user_id)
+        user = db.session.get(User, user_id)
         if not user:
             return jsonify({"error": "user not found"}), 404
 
@@ -108,7 +90,9 @@ def mark_notification_read(notification_id):
                 Notification.user_id == user_id,
                 Notification.is_deleted == False
             )
-        ).first_or_404()
+        ).first()
+        if notification is None:
+            return jsonify({"error": "Notification not found"}), 404
 
         notification.mark_as_read()
         db.session.commit()
@@ -139,7 +123,7 @@ def archive_notification(notification_id):
         # Get current user
         uid = get_jwt_identity()
         user_id = int(uid)
-        user = User.query.get(user_id)
+        user = db.session.get(User, user_id)
         if not user:
             return jsonify({"error": "user not found"}), 404
 
@@ -149,7 +133,9 @@ def archive_notification(notification_id):
                 Notification.user_id == user_id,
                 Notification.is_deleted == False
             )
-        ).first_or_404()
+        ).first()
+        if notification is None:
+            return jsonify({"error": "Notification not found"}), 404
 
         notification.archive()
         db.session.commit()
@@ -168,7 +154,7 @@ def unarchive_notification(notification_id):
     try:
         uid = get_jwt_identity()
         user_id = int(uid)
-        user = User.query.get(user_id)
+        user = db.session.get(User, user_id)
         if not user:
             return jsonify({"error": "user not found"}), 404
 
@@ -178,7 +164,9 @@ def unarchive_notification(notification_id):
                 Notification.user_id == user_id,
                 Notification.is_deleted == False
             )
-        ).first_or_404()
+        ).first()
+        if notification is None:
+            return jsonify({"error": "Notification not found"}), 404
 
         notification.unarchive()
         db.session.commit()
@@ -198,7 +186,7 @@ def favorite_notification(notification_id):
         # Get current user
         uid = get_jwt_identity()
         user_id = int(uid)
-        user = User.query.get(user_id)
+        user = db.session.get(User, user_id)
         if not user:
             return jsonify({"error": "user not found"}), 404
 
@@ -208,7 +196,9 @@ def favorite_notification(notification_id):
                 Notification.user_id == user_id,
                 Notification.is_deleted == False
             )
-        ).first_or_404()
+        ).first()
+        if notification is None:
+            return jsonify({"error": "Notification not found"}), 404
 
         notification.favorite()
         db.session.commit()
@@ -228,7 +218,7 @@ def delete_notification(notification_id):
         # Get current user
         uid = get_jwt_identity()
         user_id = int(uid)
-        user = User.query.get(user_id)
+        user = db.session.get(User, user_id)
         if not user:
             return jsonify({"error": "user not found"}), 404
 
@@ -238,7 +228,9 @@ def delete_notification(notification_id):
                 Notification.user_id == user_id,
                 Notification.is_deleted == False
             )
-        ).first_or_404()
+        ).first()
+        if notification is None:
+            return jsonify({"error": "Notification not found"}), 404
 
         notification.delete()
         db.session.commit()
@@ -268,7 +260,7 @@ def bulk_mark_read():
         # Get current user
         uid = get_jwt_identity()
         user_id = int(uid)
-        user = User.query.get(user_id)
+        user = db.session.get(User, user_id)
         if not user:
             return jsonify({"error": "user not found"}), 404
 
@@ -307,7 +299,7 @@ def get_notification_stats():
         # Get current user
         uid = get_jwt_identity()
         user_id = int(uid)
-        user = User.query.get(user_id)
+        user = db.session.get(User, user_id)
         if not user:
             return jsonify({"error": "user not found"}), 404
 
@@ -367,12 +359,15 @@ def create_interview_notification(interview_id, notification_type, user_id, titl
         **kwargs
     )
     db.session.add(notification)
-    db.session.commit()
-
-    # Emit Kafka event for notification created
+    # Flush so notification.id exists for the fan-out payload; the outbox row
+    # and the notification row commit together.
+    db.session.flush()
+    # The notification row and its fan-out event commit together; the outbox
+    # worker publishes to Kafka with retries.
     try:
-        kafka = KafkaService()
-        kafka.emit_event('notification_created', {
+        from ...utils.outbox import enqueue_kafka_event
+
+        enqueue_kafka_event('notification_created', {
             'notification_id': notification.id,
             'user_id': user_id,
             'type': notification_type,
@@ -380,7 +375,8 @@ def create_interview_notification(interview_id, notification_type, user_id, titl
             'related_interview_id': interview_id
         })
     except Exception as ke:
-        print(f"Failed to emit Kafka message for notification creation: {ke}")
+        print(f"Failed to queue Kafka message for notification creation: {ke}")
+    db.session.commit()
 
     return notification
 
@@ -396,12 +392,16 @@ def create_profile_notification(user_id, notification_type, title, message, rela
         related_organization_id=related_org_id
     )
     db.session.add(notification)
-    db.session.commit()
 
-    # Emit Kafka event for notification created
+    # Flush so notification.id exists for the fan-out payload; the outbox row
+    # and the notification row commit together.
+    db.session.flush()
+    # The notification row and its fan-out event commit together; the outbox
+    # worker publishes to Kafka with retries.
     try:
-        kafka = KafkaService()
-        kafka.emit_event('notification_created', {
+        from ...utils.outbox import enqueue_kafka_event
+
+        enqueue_kafka_event('notification_created', {
             'notification_id': notification.id,
             'user_id': user_id,
             'type': notification_type,
@@ -410,6 +410,7 @@ def create_profile_notification(user_id, notification_type, title, message, rela
             'related_organization_id': related_org_id
         })
     except Exception as ke:
-        print(f"Failed to emit Kafka message for notification creation: {ke}")
+        print(f"Failed to queue Kafka message for notification creation: {ke}")
+    db.session.commit()
 
     return notification
