@@ -16,11 +16,10 @@ import AuthLayout from "../components/auth/AuthLayout";
 import { useToast } from "../components/ui/ToastContext";
 import {
   clearLocalAuth,
-  getAuthHeaders,
-  getBackendUrl,
   setAuthSession,
   verifyTokenWithServer,
 } from "../utils/auth";
+import { api } from "../utils/apiClient";
 
 function Spinner() {
   return (
@@ -63,20 +62,9 @@ export default function AcceptInvite() {
         return;
       }
       try {
-        const res = await fetch(
-          `${getBackendUrl()}/api/invitations/${encodeURIComponent(token)}`,
-          { credentials: "include", headers: getAuthHeaders() }
+        const payload = await api.get(
+          `/api/invitations/${encodeURIComponent(token)}`
         );
-        const payload = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          if (!cancelled) {
-            setLoadError({
-              message: payload.error || "This invitation is no longer valid.",
-              code: payload.code || "invalid_invitation",
-            });
-          }
-          return;
-        }
         if (!cancelled) {
           setData(payload);
           setForm((prev) => ({
@@ -84,12 +72,19 @@ export default function AcceptInvite() {
             name: prev.name || payload.suggested_name || "",
           }));
         }
-      } catch {
+      } catch (err) {
         if (!cancelled) {
-          setLoadError({
-            message: "We could not reach RecruAI. Check your connection and try again.",
-            code: "network_error",
-          });
+          if (err.status === 0) {
+            setLoadError({
+              message: "We could not reach RecruAI. Check your connection and try again.",
+              code: "network_error",
+            });
+          } else {
+            setLoadError({
+              message: err.message || "This invitation is no longer valid.",
+              code: err.code || "invalid_invitation",
+            });
+          }
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -130,26 +125,21 @@ export default function AcceptInvite() {
 
     setBusy(true);
     try {
-      const res = await fetch(
-        `${getBackendUrl()}/api/invitations/${encodeURIComponent(token)}/accept`,
-        {
-          method: "POST",
-          credentials: "include",
-          headers: getAuthHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify(
-            needsPasswordSetup
-              ? { name: form.name.trim(), password: form.password }
-              : {}
-          ),
-        }
-      );
-      const payload = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        if (payload.code === "sign_in_required") {
+      let payload;
+      try {
+        payload = await api.post(
+          `/api/invitations/${encodeURIComponent(token)}/accept`,
+          needsPasswordSetup
+            ? { name: form.name.trim(), password: form.password }
+            : {}
+        );
+      } catch (err) {
+        if (err.status === 0) throw err;
+        if (err.code === "sign_in_required") {
           setError("Sign in to accept this invitation.");
           return;
         }
-        setError(payload.error || "Could not accept the invitation.");
+        setError(err.message || "Could not accept the invitation.");
         return;
       }
 
@@ -183,11 +173,7 @@ export default function AcceptInvite() {
 
   async function switchAccount() {
     try {
-      await fetch(`${getBackendUrl()}/api/auth/logout`, {
-        method: "POST",
-        credentials: "include",
-        headers: getAuthHeaders(),
-      });
+      await api.post("/api/auth/logout");
     } catch {
       // Local state still needs clearing even if the network call fails.
     }

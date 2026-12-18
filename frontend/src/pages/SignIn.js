@@ -10,7 +10,9 @@ import {
   FiUsers,
 } from "react-icons/fi";
 import { useToast } from "../components/ui/ToastContext";
-import { getBackendUrl, getSafeNextPath, setAuthSession } from "../utils/auth";
+import { getSafeNextPath, setAuthSession } from "../utils/auth";
+import { api } from "../utils/apiClient";
+import { apiErrorMessage } from "../utils/apiErrors";
 import OtpVerify from "../components/auth/OtpVerify";
 import GoogleSignInButton from "../components/auth/GoogleSignInButton";
 
@@ -27,6 +29,8 @@ export default function SignIn() {
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [otpEmail, setOtpEmail] = useState(null);
+  const [mfaChallenge, setMfaChallenge] = useState(null);
+  const [mfaCode, setMfaCode] = useState("");
   const navigate = useNavigate();
   const { showToast } = useToast();
   const nextPath = getSafeNextPath();
@@ -69,44 +73,15 @@ export default function SignIn() {
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        // do not send client-side role — server determines role from the user record
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        // Unverified account: move to the OTP step (a fresh code was sent).
-        if (res.status === 403 && data.code === "email_not_verified") {
-          setOtpEmail(data.email || email);
-          showToast({
-            message: data.code_resent
-              ? "Account not verified — we sent you a fresh code"
-              : "Account not verified — enter your code or resend it",
-            type: "warning",
-            position: "side",
-            duration: 4000,
-          });
-          setLoading(false);
-          return;
-        }
-        const msg = data.error || "Sign in failed";
-        setError(msg);
-        // show side toast for errors
-        showToast({
-          message: msg,
-          type: "error",
-          position: "side",
-          duration: 3500,
-        });
-        setLoading(false);
+      // Do not send a client-side role - the server determines it.
+      const data = await api.post("/api/auth/login", { email, password });
+      if (data.mfa_required) {
+        // Password was correct, but no session exists until the second factor.
+        setMfaChallenge(data.challenge_token);
         return;
       }
       // Keep the access token in memory only; the refresh cookie is HttpOnly.
       setAuthSession(data.access_token, data.user);
-      // show success toast
       showToast({
         message: "Signed in",
         type: "success",
@@ -129,7 +104,52 @@ export default function SignIn() {
         }, 600);
       }
     } catch (err) {
-      setError("Network error");
+      // Unverified account: move to the OTP step (a fresh code was sent).
+      if (err.status === 403 && err.code === "email_not_verified") {
+        const payload = err.payload || {};
+        setOtpEmail(payload.email || email);
+        showToast({
+          message: payload.code_resent
+            ? "Account not verified — we sent you a fresh code"
+            : "Account not verified — enter your code or resend it",
+          type: "warning",
+          position: "side",
+          duration: 4000,
+        });
+        return;
+      }
+      const msg = apiErrorMessage(err, "Sign in failed");
+      setError(msg);
+      showToast({
+        message: msg,
+        type: "error",
+        position: "side",
+        duration: 3500,
+      });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitMfa(e) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const data = await api.post("/api/auth/mfa/verify", {
+        challenge_token: mfaChallenge,
+        code: mfaCode.trim(),
+      });
+      setAuthSession(data.access_token, data.user);
+      showToast({
+        message: "Signed in",
+        type: "success",
+        position: "side",
+        duration: 2200,
+      });
+      navigate(nextPath || "/feed", { replace: true });
+    } catch (err) {
+      setError(apiErrorMessage(err, "Verification failed"));
     } finally {
       setLoading(false);
     }
@@ -161,7 +181,65 @@ export default function SignIn() {
 
           <div className="flex flex-1 items-center justify-center py-10">
             <div className="w-full max-w-md">
-              {otpEmail ? (
+              {mfaChallenge ? (
+                <>
+                  <p className="text-xs font-bold uppercase tracking-[0.2em] text-neutral-400">
+                    Two-factor check
+                  </p>
+                  <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
+                    Confirm it&apos;s you
+                  </h1>
+                  <p className="mt-2 text-sm text-neutral-500">
+                    Enter the 6-digit code from your authenticator app, or one
+                    of your recovery codes.
+                  </p>
+                  {error && (
+                    <div className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700">
+                      {error}
+                    </div>
+                  )}
+                  <form onSubmit={submitMfa} className="mt-6 space-y-4">
+                    <div>
+                      <label
+                        htmlFor="signin-mfa-code"
+                        className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-neutral-500"
+                      >
+                        Code
+                      </label>
+                      <input
+                        id="signin-mfa-code"
+                        className="block w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-neutral-900 placeholder-gray-400 outline-none transition focus:border-neutral-900 focus:bg-white focus:ring-2 focus:ring-neutral-900/10"
+                        value={mfaCode}
+                        onChange={(e) => setMfaCode(e.target.value)}
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        placeholder="123456 or recovery code"
+                        autoFocus
+                        required
+                      />
+                    </div>
+                    <button
+                      className="w-full rounded-lg bg-neutral-900 py-3 text-sm font-bold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60"
+                      disabled={loading}
+                      type="submit"
+                    >
+                      {loading ? "Verifying…" : "Verify"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMfaChallenge(null);
+                        setMfaCode("");
+                        setError(null);
+                      }}
+                      className="w-full text-center text-xs font-semibold text-neutral-500 underline underline-offset-4 hover:text-neutral-900"
+                    >
+                      Back to sign in
+                    </button>
+                  </form>
+                </>
+              ) : otpEmail ? (
                 <OtpVerify email={otpEmail} onVerified={handleVerified} onBack={() => setOtpEmail(null)} />
               ) : (
               <>

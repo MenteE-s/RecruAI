@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import ApplicantCard from "../../components/org/ApplicantCard";
-import { getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { useToast } from "../../components/ui/ToastContext";
 import MenteeLoader from "../../components/ui/MenteeLoader";
 import { formatDate } from "../../utils/timezone";
@@ -82,9 +82,8 @@ export default function OrganizationDashboard() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-        if (!cancelled && res.ok) {
-          const u = (await res.json()).user;
+        const u = (await api.get("/api/auth/me")).user;
+        if (!cancelled) {
           setUser(u);
           setOrganizationId(u?.organization_id || null);
         }
@@ -96,9 +95,7 @@ export default function OrganizationDashboard() {
   const fetchApplicationsPage = useCallback(async (page, reset) => {
     if (!organizationId) return { list: [], more: false, total: 0 };
     const params = new URLSearchParams({ page, per_page: PER_PAGE, organization_id: organizationId });
-    const res = await fetch(`${getBackendUrl()}/api/applications?${params}`, { credentials: "include", headers: getAuthHeaders() });
-    if (!res.ok) throw new Error("Failed to fetch applications");
-    const result = await res.json();
+    const result = await api.get(`/api/applications?${params}`);
     const list = Array.isArray(result.data) ? result.data : [];
     const pg = result.pagination || {};
     return { list, more: !!pg.has_next, total: pg.total ?? list.length };
@@ -106,9 +103,8 @@ export default function OrganizationDashboard() {
 
   const refreshInterviews = useCallback(async () => {
     try {
-      const ivRes = await fetch(`${getBackendUrl()}/api/interviews`, { credentials: "include", headers: getAuthHeaders() });
-      if (!ivRes.ok) return;
-      const upcoming = asList(await ivRes.json())
+      const data = await api.get("/api/interviews");
+      const upcoming = asList(data)
         .map((iv) => ({ ...iv, _at: new Date(iv.scheduled_at_iso || iv.scheduled_at).getTime() }))
         .filter((iv) => !Number.isNaN(iv._at) && iv._at >= Date.now() - 2 * 60 * 60 * 1000 && iv.status !== "cancelled")
         .sort((a, b) => a._at - b._at)
@@ -135,24 +131,24 @@ export default function OrganizationDashboard() {
     (async () => {
       setLoading(true);
       try {
-        const [appsPage, postsRes, statsRes, ivRes] = await Promise.all([
+        const [appsPage, postsData, statsData, interviewsData] = await Promise.all([
           fetchApplicationsPage(1, true).catch(() => ({ list: [], more: false, total: 0 })),
-          fetch(`${getBackendUrl()}/api/organizations/${organizationId}/posts`, { credentials: "include", headers: getAuthHeaders() }).catch(() => null),
-          fetch(`${getBackendUrl()}/api/dashboard/stats`, { credentials: "include", headers: getAuthHeaders() }).catch(() => null),
-          fetch(`${getBackendUrl()}/api/interviews`, { credentials: "include", headers: getAuthHeaders() }).catch(() => null),
+          api.get(`/api/organizations/${organizationId}/posts`).catch(() => null),
+          api.get("/api/dashboard/stats").catch(() => null),
+          api.get("/api/interviews").catch(() => null),
         ]);
         if (cancelled) return;
         setApplications(appsPage.list);
         setPagination({ page: 1, total: appsPage.total, has_more: appsPage.more });
-        if (postsRes && postsRes.ok) {
-          try { setPosts(asList(await postsRes.json())); } catch {}
+        if (postsData) {
+          try { setPosts(asList(postsData)); } catch {}
         }
-        if (statsRes && statsRes.ok) {
-          try { setStats(await statsRes.json()); } catch {}
+        if (statsData) {
+          try { setStats(statsData); } catch {}
         }
-        if (ivRes && ivRes.ok) {
+        if (interviewsData) {
           try {
-            const upcoming = asList(await ivRes.json())
+            const upcoming = asList(interviewsData)
               .map((iv) => ({ ...iv, _at: new Date(iv.scheduled_at_iso || iv.scheduled_at).getTime() }))
               .filter((iv) => !Number.isNaN(iv._at) && iv._at >= Date.now() - 2 * 60 * 60 * 1000 && iv.status !== "cancelled")
               .sort((a, b) => a._at - b._at)
@@ -187,13 +183,7 @@ export default function OrganizationDashboard() {
     const prev = applications;
     setApplications((list) => list.map((a) => (a.id === appId ? { ...a, status } : a)));
     try {
-      const res = await fetch(`${getBackendUrl()}/api/applications/${appId}`, {
-        method: "PUT",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify({ status }),
-      });
-      if (!res.ok) throw new Error();
+      await api.put(`/api/applications/${appId}`, { status });
       showToast({ message: `Application ${status}`, type: "success" });
     } catch {
       setApplications(prev);
@@ -222,13 +212,7 @@ export default function OrganizationDashboard() {
         interview_type: interviewForm.interview_type,
         interviewers: [],
       };
-      const res = await fetch(`${getBackendUrl()}/api/interviews`, {
-        method: "POST",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) throw new Error();
+      await api.post("/api/interviews", payload);
       showToast({ message: "Interview scheduled", type: "success" });
       // Database already flipped pipeline_stage to interview_scheduled —
       // mirror it locally (and the scheduled key) so every card updates now.

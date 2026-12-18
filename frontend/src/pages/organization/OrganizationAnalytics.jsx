@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { formatDate } from "../../utils/timezone";
 import DualTime from "../../components/ui/DualTime";
 import { FiBarChart2, FiAward, FiUsers, FiTarget, FiCheckCircle, FiAlertTriangle, FiArrowRight } from "react-icons/fi";
@@ -17,8 +17,7 @@ export default function OrganizationAnalytics() {
 
   const fetchInterviewAnalytics = async () => {
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${orgId}/analytics`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) setAnalytics(await res.json());
+      setAnalytics(await api.get(`/api/organizations/${orgId}/analytics`));
     } catch (e) { console.error(e); } finally { setLoading(false); }
   };
 

@@ -246,6 +246,54 @@ def send_password_changed_email(to_email: str, name: str) -> Tuple[bool, Optiona
     )
 
 
+def security_alert_email_html(name: str, reason: str, ip_address: str = "") -> str:
+    import html as _html
+
+    first = _html.escape((name or "there").split(" ")[0], quote=True)
+    safe_reason = _html.escape(reason or "Suspicious activity was detected.", quote=True)
+    ip_line = (
+        f'<p style="margin:6px 0 0 0;font-size:12px;color:{MUTED};text-align:center;">'
+        f"IP address: {_html.escape(ip_address, quote=True)}</p>"
+        if ip_address
+        else ""
+    )
+    body = f"""
+<tr><td align="center" style="padding:36px 36px 8px 36px;text-align:center;">
+  <div style="display:inline-block;width:52px;height:52px;border-radius:50%;background-color:#DC2626;color:#ffffff;font-size:26px;font-weight:800;line-height:52px;">!</div>
+  <p style="margin:18px 0 0 0;font-size:24px;font-weight:800;letter-spacing:-0.4px;color:{CHARCOAL};text-align:center;">Security alert</p>
+  <p style="margin:10px 0 0 0;font-size:14px;line-height:1.7;color:#525252;text-align:center;">Hi {first}, {safe_reason}</p>
+  {ip_line}
+</td></tr>
+<tr><td align="center" style="padding:14px 36px 28px 36px;text-align:center;">
+  <p style="margin:0;font-size:12px;line-height:1.7;color:{MUTED};text-align:center;">If this was not you, reset your password immediately or contact <a href="mailto:{CONTACT_EMAIL}" style="color:{MUTED};text-decoration:underline;">{CONTACT_EMAIL}</a>.</p>
+</td></tr>
+"""
+    return _shell_html(f"{BRAND_NAME} security alert", body)
+
+
+def security_alert_email_text(name: str, reason: str, ip_address: str = "") -> str:
+    first = (name or "there").split(" ")[0]
+    ip_line = f"\nIP address: {ip_address}" if ip_address else ""
+    return (
+        f"Hi {first},\n\n{reason}{ip_line}\n\n"
+        f"If this was not you, reset your password immediately or contact {CONTACT_EMAIL}.\n\n"
+        f"— {BRAND_NAME} {BRAND_BYLINE} ({SITE_RECRUAI})"
+    )
+
+
+def send_security_alert_email(
+    to_email: str, name: str, reason: str, ip_address: str = ""
+) -> Tuple[bool, Optional[str]]:
+    sender = _config("RESEND_FROM_EMAIL", f"{BRAND_NAME} <no-reply@menteeai.org>")
+    return _send(
+        to_email,
+        f"Security alert for your {BRAND_NAME} account",
+        security_alert_email_html(name, reason, ip_address),
+        security_alert_email_text(name, reason, ip_address),
+        sender,
+    )
+
+
 def send_email_change_notice(to_email: str, name: str, new_email: str) -> Tuple[bool, Optional[str]]:
     """Notify the old address that its account email was changed."""
     sender = _config("RESEND_FROM_EMAIL", f"{BRAND_NAME} <no-reply@menteeai.org>")

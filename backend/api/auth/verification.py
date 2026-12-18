@@ -1,3 +1,4 @@
+import time
 from datetime import datetime
 
 from flask import request, jsonify, make_response, current_app
@@ -41,8 +42,22 @@ def _send_otp(user):
     return 200, {"message": "Verification code sent", "expires_in_minutes": OTP_TTL_MINUTES}
 
 
+GENERIC_OTP_MESSAGE = "If an account exists for this email, a code was sent."
+# Anti-enumeration floor: sending an email + commit is measurably slower than
+# the unknown-address path. Deliberately small; rate limits do the real work.
+MIN_OTP_RESPONSE_SECONDS = 0.45
+
+
+def _generic_otp_response(started_at):
+    remaining = MIN_OTP_RESPONSE_SECONDS - (time.monotonic() - started_at)
+    if remaining > 0:
+        time.sleep(remaining)
+    return jsonify({"message": GENERIC_OTP_MESSAGE}), 200
+
+
 @api_bp.route("/auth/otp/request", methods=["POST"])
 def request_email_otp():
+    started_at = time.monotonic()
     try:
         data = request.get_json()
     except Exception:
@@ -51,14 +66,28 @@ def request_email_otp():
     if not email:
         return jsonify({"error": "email is required"}), 400
     user = User.query.filter_by(email=email).first()
-    # Same response shape for unknown emails so addresses can't be enumerated.
     if not user or user.deleted_at is not None:
         log_security_event("otp_request_unknown_email", ip_address=request.remote_addr, email=email)
-        return jsonify({"message": "If an account exists for this email, a code was sent."}), 200
+        return _generic_otp_response(started_at)
     if user.email_verified:
-        return jsonify({"message": "Email is already verified. Please sign in.", "already_verified": True}), 200
+        # Never say "already verified": that confirms the address exists.
+        log_security_event(
+            "otp_request_already_verified",
+            user_id=user.id,
+            ip_address=request.remote_addr,
+        )
+        return _generic_otp_response(started_at)
     status, payload = _send_otp(user)
-    return jsonify(payload), status
+    if status != 200:
+        # Cooldown / rate limit is logged, not shown: the response must not
+        # differ between a real account and a made-up address.
+        log_security_event(
+            "otp_request_throttled",
+            user_id=user.id,
+            ip_address=request.remote_addr,
+            details={"status": status, "payload": payload},
+        )
+    return _generic_otp_response(started_at)
 
 
 @api_bp.route("/auth/otp/verify", methods=["POST"])

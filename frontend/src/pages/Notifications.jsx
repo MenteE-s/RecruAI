@@ -2,7 +2,8 @@ import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardLayout from "../components/layout/DashboardLayout";
 import socketService from "../utils/socket";
-import { getBackendUrl, verifyTokenWithServer, getUploadUrl, orgPath, postPath } from "../utils/auth";
+import { verifyTokenWithServer, getUploadUrl, orgPath, postPath } from "../utils/auth";
+import { api } from "../utils/apiClient";
 import { formatDate } from "../utils/timezone";
 import {
   FiBell,
@@ -29,16 +30,13 @@ export default function Notifications() {
 
   const fetchStats = async () => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/notifications/stats`, { credentials: "include" });
-      if (response.ok) {
-        const data = await response.json();
-        setStats({
-          total: Number(data.total) || 0,
-          unread: Number(data.unread) || 0,
-          archived: Number(data.archived) || 0,
-          favorited: Number(data.favorited) || 0,
-        });
-      }
+      const data = await api.get("/api/notifications/stats");
+      setStats({
+        total: Number(data.total) || 0,
+        unread: Number(data.unread) || 0,
+        archived: Number(data.archived) || 0,
+        favorited: Number(data.favorited) || 0,
+      });
     } catch (error) {
       console.error("Error fetching notification stats:", error);
     }
@@ -70,12 +68,9 @@ export default function Notifications() {
         read: filters.read,
         favorited: filters.favorited,
       });
-      const response = await fetch(`${getBackendUrl()}/api/notifications?${params}`, { credentials: "include" });
-      if (response.ok) {
-        const responseData = await response.json();
-        setNotifications(responseData.data || []);
-        setTotalPages(responseData.pagination?.total_pages || 1);
-      }
+      const responseData = await api.get(`/api/notifications?${params}`);
+      setNotifications(responseData.data || []);
+      setTotalPages(responseData.pagination?.total_pages || 1);
     } catch (error) {
       console.error("Error fetching notifications:", error);
     } finally {
@@ -85,11 +80,9 @@ export default function Notifications() {
 
   const markAsRead = async (notificationId) => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/notifications/${notificationId}/read`, { method: "PUT", credentials: "include" });
-      if (response.ok) {
-        setNotifications((prev) => prev.map((n) => (n.id === notificationId ? { ...n, is_read: true, read_at: new Date().toISOString() } : n)));
-        fetchStats();
-      }
+      await api.put(`/api/notifications/${notificationId}/read`);
+      setNotifications((prev) => prev.map((n) => (n.id === notificationId ? { ...n, is_read: true, read_at: new Date().toISOString() } : n)));
+      fetchStats();
     } catch (error) {
       console.error("Error marking notification as read:", error);
     }
@@ -97,11 +90,9 @@ export default function Notifications() {
 
   const archiveNotification = async (notificationId) => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/notifications/${notificationId}/archive`, { method: "PUT", credentials: "include" });
-      if (response.ok) {
-        setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
-        fetchStats();
-      }
+      await api.put(`/api/notifications/${notificationId}/archive`);
+      setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
+      fetchStats();
     } catch (error) {
       console.error("Error archiving notification:", error);
     }
@@ -109,11 +100,9 @@ export default function Notifications() {
 
   const favoriteNotification = async (notificationId) => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/notifications/${notificationId}/favorite`, { method: "PUT", credentials: "include" });
-      if (response.ok) {
-        setNotifications((prev) => prev.map((n) => (n.id === notificationId ? { ...n, is_favorited: !n.is_favorited } : n)));
-        fetchStats();
-      }
+      await api.put(`/api/notifications/${notificationId}/favorite`);
+      setNotifications((prev) => prev.map((n) => (n.id === notificationId ? { ...n, is_favorited: !n.is_favorited } : n)));
+      fetchStats();
     } catch (error) {
       console.error("Error favoriting notification:", error);
     }
@@ -121,11 +110,9 @@ export default function Notifications() {
 
   const unarchiveNotification = async (notificationId) => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/notifications/${notificationId}/unarchive`, { method: "PUT", credentials: "include" });
-      if (response.ok) {
-        setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
-        fetchStats();
-      }
+      await api.put(`/api/notifications/${notificationId}/unarchive`);
+      setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
+      fetchStats();
     } catch (error) {
       console.error("Error unarchiving notification:", error);
     }
@@ -134,11 +121,9 @@ export default function Notifications() {
   const deleteNotification = async (notificationId) => {
     if (!window.confirm("Are you sure you want to delete this notification?")) return;
     try {
-      const response = await fetch(`${getBackendUrl()}/api/notifications/${notificationId}/delete`, { method: "DELETE", credentials: "include" });
-      if (response.ok) {
-        setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
-        fetchStats();
-      }
+      await api.del(`/api/notifications/${notificationId}/delete`);
+      setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
+      fetchStats();
     } catch (error) {
       console.error("Error deleting notification:", error);
     }
@@ -148,16 +133,11 @@ export default function Notifications() {
     const unreadIds = notifications.filter((n) => !n.is_read).map((n) => n.id);
     if (unreadIds.length === 0) return;
     try {
-      const response = await fetch(`${getBackendUrl()}/api/notifications/bulk/read`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ notification_ids: unreadIds }),
+      await api.put("/api/notifications/bulk/read", {
+        notification_ids: unreadIds,
       });
-      if (response.ok) {
-        setNotifications((prev) => prev.map((n) => (unreadIds.includes(n.id) ? { ...n, is_read: true, read_at: new Date().toISOString() } : n)));
-        fetchStats();
-      }
+      setNotifications((prev) => prev.map((n) => (unreadIds.includes(n.id) ? { ...n, is_read: true, read_at: new Date().toISOString() } : n)));
+      fetchStats();
     } catch (error) {
       console.error("Error bulk marking as read:", error);
     }

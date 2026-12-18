@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import socketService from "../../utils/socket";
-import { getBackendUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import SignOutButton from "../ui/SignOutButton";
 
 export default function IndividualNavbar({ isAuthenticated }) {
@@ -28,13 +28,8 @@ export default function IndividualNavbar({ isAuthenticated }) {
 
   const fetchNotificationCount = async () => {
     try {
-      const res = await fetch(`${getBackendUrl()}/api/notifications/stats`, {
-        credentials: "include",
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setNotificationCount(data.unread || 0);
-      }
+      const data = await api.get("/api/notifications/stats");
+      setNotificationCount(data.unread || 0);
     } catch (err) {
       console.error("Notification fetch failed", err);
     }

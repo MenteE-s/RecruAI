@@ -2,12 +2,8 @@ import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import OrganizationNavbar from "../../components/layout/OrganizationNavbar";
-import {
-
-  getBackendUrl,
-  getUploadUrl,
-  getAuthHeaders,
-} from "../../utils/auth";
+import { getUploadUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiArrowLeft,
   FiBriefcase,
@@ -46,8 +42,7 @@ export default function CandidateAnalysis() {
       if (!userId) {
         // No candidate selected - just load org context for job selector
         try {
-          const meRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-          if (meRes.ok) setOrgId((await meRes.json()).user?.organization_id);
+          setOrgId((await api.get("/api/auth/me")).user?.organization_id);
         } catch {}
         setLoading(false);
         return;
@@ -55,23 +50,9 @@ export default function CandidateAnalysis() {
       setLoading(true);
       setError(null);
       try {
-        const meRes = await fetch(`${getBackendUrl()}/api/auth/me`, {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        });
-        if (!meRes.ok) throw new Error("Auth error");
-        const meData = await meRes.json();
+        const meData = await api.get("/api/auth/me");
         setOrgId(meData.user?.organization_id);
-
-        const profileRes = await fetch(
-          `${getBackendUrl()}/api/recommendations/candidate/${userId}`,
-          { credentials: "include", headers: getAuthHeaders() }
-        );
-        if (profileRes.ok) {
-          setCandidate(await profileRes.json());
-        } else {
-          throw new Error("Candidate not found");
-        }
+        setCandidate(await api.get(`/api/recommendations/candidate/${userId}`));
       } catch (err) {
         setError(err.message);
       } finally {
@@ -85,14 +66,8 @@ export default function CandidateAnalysis() {
     if (!orgId || jobsList.length > 0) return;
     setJobsLoading(true);
     try {
-      const res = await fetch(
-        `${getBackendUrl()}/api/organizations/${orgId}/posts`,
-        { credentials: "include", headers: getAuthHeaders() }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        setJobsList(Array.isArray(data) ? data : []);
-      }
+      const data = await api.get(`/api/organizations/${orgId}/posts`);
+      setJobsList(Array.isArray(data) ? data : []);
     } catch {
       // silently fail
     } finally {
@@ -111,26 +86,16 @@ export default function CandidateAnalysis() {
     setCompareError(null);
     setComparison(null);
     try {
-      const res = await fetch(
-        `${getBackendUrl()}/api/recommendations/compare`,
-        {
-          method: "POST",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-            ...getAuthHeaders(),
-          },
-          body: JSON.stringify({ candidate_id: userId, job_id: selectedJobId }),
-        }
+      setComparison(
+        await api.post("/api/recommendations/compare", {
+          candidate_id: userId,
+          job_id: selectedJobId,
+        })
       );
-      if (res.ok) {
-        setComparison(await res.json());
-      } else {
-        const errData = await res.json().catch(() => ({}));
-        setCompareError(errData.error || "Compare failed");
-      }
-    } catch {
-      setCompareError("Network error. Try again.");
+    } catch (err) {
+      setCompareError(
+        err.status === 0 ? "Network error. Try again." : err.message || "Compare failed"
+      );
     } finally {
       setComparing(false);
     }

@@ -73,13 +73,17 @@ def _prepare_schema():
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
             # The app's vector columns need the extension. It normally lives in
             # public; the test search_path includes public so the type resolves.
-            try:
-                conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-            except Exception as exc:  # pragma: no cover - environment setup
-                raise pytest.UsageError(
-                    "Could not ensure the pgvector extension exists. Install it "
-                    "in the test database or use the pgvector/pgvector image."
-                ) from exc
+            for extension, hint in (
+                ("vector", "use the pgvector/pgvector image"),
+                ("pg_trgm", "install postgresql-contrib"),
+            ):
+                try:
+                    conn.execute(text(f"CREATE EXTENSION IF NOT EXISTS {extension}"))
+                except Exception as exc:  # pragma: no cover - environment setup
+                    raise pytest.UsageError(
+                        f"Could not ensure the {extension} extension exists in the "
+                        f"test database. Install it ({hint})."
+                    ) from exc
             conn.execute(
                 text(f'DROP SCHEMA IF EXISTS "{TEST_DATABASE_SCHEMA}" CASCADE')
             )
@@ -190,15 +194,44 @@ def app(_schema, _silence_external_services):
 
 
 @pytest.fixture(autouse=True)
-def app_context(app):
-    """Give every test an app context and empty tables on exit."""
+def app_context(app, request):
+    """Give every test an app context and roll back its DB work afterwards.
+
+    The test runs inside one explicit outer transaction on its own connection.
+    ``db.session.commit()`` inside a test then releases a SAVEPOINT rather than
+    the outer transaction, so teardown is a rollback. Truncating ~70 tables
+    instead cost 15-30 s per test on a containerised Postgres, which made the
+    suite unusable.
+
+    Tests marked ``committed_db`` opt out: they use ``db.engine`` directly (a
+    second connection) or threads, so they need real commits and the legacy
+    truncate teardown.
+    """
     from backend.extensions import db
 
     with app.app_context():
-        yield
-        db.session.rollback()
+        if request.node.get_closest_marker("committed_db"):
+            yield
+            db.session.rollback()
+            db.session.remove()
+            _truncate_all_tables(db)
+            return
+
+        connection = db.engine.connect()
+        transaction = connection.begin()
         db.session.remove()
-        _truncate_all_tables(db)
+        # Flask-SQLAlchemy's Session.get_bind() resolves the engine itself and
+        # ignores a session-level bind, so point this test's session at our
+        # connection directly. Commits then stay inside the outer transaction
+        # and teardown is a rollback.
+        session = db.session()
+        session.get_bind = lambda *args, **kwargs: connection
+        try:
+            yield
+        finally:
+            db.session.remove()
+            transaction.rollback()
+            connection.close()
 
 
 def _truncate_all_tables(db):

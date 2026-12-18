@@ -1,5 +1,7 @@
 """Admin endpoint regression tests: superadmin gate, plan management, outbox retry."""
 
+import pytest
+
 from backend.extensions import db
 from backend.models import OutboxEvent
 
@@ -169,6 +171,7 @@ def test_admin_overview_reports_counts(client, make_user, auth_headers):
     assert "outbox" in body
 
 
+@pytest.mark.committed_db
 def test_plan_catalogue_is_an_editable_list_and_slug_is_scoped(client, make_user, auth_headers):
     admin = _superadmin(make_user)
     headers = auth_headers(admin)
@@ -300,6 +303,7 @@ def test_plan_catalogue_is_an_editable_list_and_slug_is_scoped(client, make_user
     assert response.status_code == 400
 
 
+@pytest.mark.committed_db
 def test_ai_provider_crud_masks_keys_and_keeps_one_active(client, make_user, auth_headers):
     admin = _superadmin(make_user)
     headers = auth_headers(admin)

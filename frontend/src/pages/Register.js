@@ -10,7 +10,8 @@ import {
   FiBarChart2,
 } from "react-icons/fi";
 import { useToast } from "../components/ui/ToastContext";
-import { getBackendUrl, setAuthSession } from "../utils/auth";
+import { setAuthSession } from "../utils/auth";
+import { api } from "../utils/apiClient";
 import OtpVerify from "../components/auth/OtpVerify";
 import GoogleSignInButton from "../components/auth/GoogleSignInButton";
 
@@ -74,32 +75,14 @@ export default function Register() {
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/auth/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        // Individual signup only. Company pages are created later from inside
-        // the account (see CreatePage), never here.
-        body: JSON.stringify({
-          email,
-          name,
-          password,
-          referral_email: referralEmail || undefined,
-        }),
+      // Individual signup only. Company pages are created later from inside
+      // the account (see CreatePage), never here.
+      const data = await api.post("/api/auth/register", {
+        email,
+        name,
+        password,
+        referral_email: referralEmail || undefined,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        const msg = data.error || "Registration failed";
-        setError(msg);
-        showToast({
-          message: msg,
-          type: "error",
-          position: "side",
-          duration: 3500,
-        });
-        setLoading(false);
-        return;
-      }
       // Email-first flow: verify the OTP, then we sign in.
       if (data.verification_required) {
         if (data.otp_error) {
@@ -132,7 +115,14 @@ export default function Register() {
         navigate("/signin", { replace: true });
       }
     } catch (err) {
-      setError("Network error");
+      const msg = err.message || "Registration failed";
+      setError(msg);
+      showToast({
+        message: msg,
+        type: "error",
+        position: "side",
+        duration: 3500,
+      });
     } finally {
       setLoading(false);
     }

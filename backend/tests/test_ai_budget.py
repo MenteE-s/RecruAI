@@ -51,6 +51,7 @@ def _wrapper(tokens=123):
     return BudgetedLLMProvider(FakeProvider(tokens=tokens))
 
 
+@pytest.mark.committed_db
 def test_budget_reservation_is_atomic_per_account(make_user):
     user = make_user(email="budget-atomic@example.com")
     user.token_allowance = 100
@@ -70,6 +71,7 @@ def test_budget_reservation_is_atomic_per_account(make_user):
     assert db.session.get(User, user.id).tokens_used == 0
 
 
+@pytest.mark.committed_db
 def test_wrapper_records_actual_usage_not_the_estimate(make_user):
     user = make_user(email="budget-actual@example.com")
     wrapper = _wrapper(tokens=123)
@@ -91,6 +93,7 @@ def test_wrapper_records_actual_usage_not_the_estimate(make_user):
     assert usage.operation_type == "unit_test_chat"
 
 
+@pytest.mark.committed_db
 def test_organization_member_is_charged_to_the_organization(
     make_org, make_user
 ):
@@ -143,6 +146,7 @@ def test_unattributed_call_fails_closed(monkeypatch):
     assert exc.value.code == "ai_unattributed"
 
 
+@pytest.mark.committed_db
 def test_release_restores_the_reservation(make_user):
     user = make_user(email="budget-release@example.com")
     user.token_allowance = 1000

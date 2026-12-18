@@ -4,12 +4,8 @@ import DashboardLayout from "../../components/layout/DashboardLayout";
 import OrganizationNavbar from "../../components/layout/OrganizationNavbar";
 import Card from "../../components/ui/Card";
 import { FiPlayCircle, FiCalendar, FiCheckCircle, FiXCircle } from "react-icons/fi";
-import {
-
-  getBackendUrl,
-  getAuthHeaders,
-  getUploadUrl,
-} from "../../utils/auth";
+import { getUploadUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { parseUTC } from "../../utils/timezone";
 import { VIDEO_ENABLED } from "../../utils/video";
 import DualTime from "../../components/ui/DualTime";
@@ -70,14 +66,10 @@ const ScheduleInterviewModal = ({
     const timer = setTimeout(async () => {
       setSearchingCandidates(true);
       try {
-        const res = await fetch(
-          `${getBackendUrl()}/api/users?name=${encodeURIComponent(candidateSearch)}&per_page=8`,
-          { credentials: "include", headers: getAuthHeaders() }
+        const data = await api.get(
+          `/api/users?name=${encodeURIComponent(candidateSearch)}&per_page=8`
         );
-        if (res.ok) {
-          const data = await res.json();
-          setCandidateResults(data.data || data.users || data.items || []);
-        }
+        setCandidateResults(data.data || data.users || data.items || []);
       } catch {}
       setSearchingCandidates(false);
     }, 300);
@@ -94,17 +86,8 @@ const ScheduleInterviewModal = ({
       return;
     }
     try {
-      const response = await fetch(
-        `${getBackendUrl()}/api/recommendations/agents/${jobId}`,
-        {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        }
-      );
-      if (response.ok) {
-        const data = await response.json();
-        setRecommendedAgents(data.recommendations || []);
-      }
+      const data = await api.get(`/api/recommendations/agents/${jobId}`);
+      setRecommendedAgents(data.recommendations || []);
     } catch (error) {
       console.error("Error fetching recommended agents:", error);
     }
@@ -138,17 +121,8 @@ const ScheduleInterviewModal = ({
       return;
     }
     try {
-      const response = await fetch(
-        `${getBackendUrl()}/api/organizations/${organizationId}/posts`,
-        {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        }
-      );
-      if (response.ok) {
-        const data = await response.json();
-        setPosts(Array.isArray(data) ? data : (data.posts || []));
-      }
+      const data = await api.get(`/api/organizations/${organizationId}/posts`);
+      setPosts(Array.isArray(data) ? data : (data.posts || []));
     } catch (error) {
       console.error("Error fetching posts:", error);
     }
@@ -160,17 +134,8 @@ const ScheduleInterviewModal = ({
       return;
     }
     try {
-      const response = await fetch(
-        `${getBackendUrl()}/api/organizations/${organizationId}/ai-agents`,
-        {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        }
-      );
-      if (response.ok) {
-        const data = await response.json();
-        setAiAgents(Array.isArray(data) ? data : (data.agents || []));
-      }
+      const data = await api.get(`/api/organizations/${organizationId}/ai-agents`);
+      setAiAgents(Array.isArray(data) ? data : (data.agents || []));
     } catch (error) {
       console.error("Error fetching AI agents:", error);
     }
@@ -1077,15 +1042,8 @@ export default function InterviewManagement() {
     // Fetch current user context to get organization_id
     const getCurrentUser = async () => {
       try {
-        const res = await fetch(`${getBackendUrl()}/api/auth/me`, {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const orgId = data?.user?.organization_id || null;
-          setOrganizationId(orgId);
-        }
+        const data = await api.get("/api/auth/me");
+        setOrganizationId(data?.user?.organization_id || null);
       } catch (err) {
         console.error("Error fetching current user", err);
       }
@@ -1098,27 +1056,15 @@ export default function InterviewManagement() {
 
   const fetchInterviews = useCallback(async () => {
     try {
-      console.log("Fetching interviews...");
-      const response = await fetch(`${getBackendUrl()}/api/interviews`, {
-        credentials: "include",
-        headers: getAuthHeaders(),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        console.log("Fetched interviews:", data.data);
-        let items = data.data || [];
-        // If organizationId is known, filter by this org's interviews only
-        if (organizationId) {
-          items = items.filter((it) => it.organization_id === organizationId);
-        }
-        // Ensure we create a new array reference to trigger re-render
-        setInterviews([...items]);
-        setError(null); // Clear any previous errors
-      } else {
-        console.error("Failed to fetch interviews:", response.status);
-        setError("Failed to load interviews");
+      const data = await api.get("/api/interviews");
+      let items = data.data || [];
+      // If organizationId is known, filter by this org's interviews only
+      if (organizationId) {
+        items = items.filter((it) => it.organization_id === organizationId);
       }
+      // Ensure we create a new array reference to trigger re-render
+      setInterviews([...items]);
+      setError(null); // Clear any previous errors
     } catch (error) {
       console.error("Error fetching interviews:", error);
       setError("Network error. Please try again.");
@@ -1133,16 +1079,7 @@ export default function InterviewManagement() {
     try {
       const orgId = organizationId;
       if (!orgId) { setAiAgents([]); return; }
-      const response = await fetch(
-        `${getBackendUrl()}/api/organizations/${orgId}/ai-agents`,
-        {
-          headers: getAuthHeaders(),
-        }
-      );
-      if (response.ok) {
-        const data = await response.json();
-        setAiAgents(data);
-      }
+      setAiAgents(await api.get(`/api/organizations/${orgId}/ai-agents`));
     } catch (error) {
       console.error("Error fetching AI agents:", error);
     }
@@ -1161,24 +1098,12 @@ export default function InterviewManagement() {
     setError(null);
 
     try {
-      const response = await fetch(`${getBackendUrl()}/api/interviews`, {
-        method: "POST",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify(interviewData),
-      });
-
-      if (response.ok) {
-        const result = await response.json();
-        setInterviews([...interviews, result.interview]);
-        setShowScheduleModal(false);
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        setError(errorData.error || "Failed to schedule interview");
-      }
+      const result = await api.post("/api/interviews", interviewData);
+      setInterviews([...interviews, result.interview]);
+      setShowScheduleModal(false);
     } catch (error) {
       console.error("Error scheduling interview:", error);
-      setError("Network error. Please try again.");
+      setError(error.status === 0 ? "Network error. Please try again." : error.message || "Failed to schedule interview");
     } finally {
       setSaving(false);
     }
@@ -1191,29 +1116,13 @@ export default function InterviewManagement() {
     setError(null);
 
     try {
-      const response = await fetch(
-        `${getBackendUrl()}/api/interviews/${
-          selectedInterview.id
-        }/assign-agent`,
-        {
-          method: "POST",
-          headers: getAuthHeaders({ "Content-Type": "application/json" }),
-          credentials: "include",
-          body: JSON.stringify({ agent_id: agentId }),
-        }
-      );
-
-      if (response.ok) {
-        await fetchInterviews(); // Refresh interviews to show the assigned agent
-        setShowAssignAgentModal(false);
-        setSelectedInterview(null);
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        setError(errorData.error || "Failed to assign AI agent");
-      }
+      await api.post(`/api/interviews/${selectedInterview.id}/assign-agent`, { agent_id: agentId });
+      await fetchInterviews(); // Refresh interviews to show the assigned agent
+      setShowAssignAgentModal(false);
+      setSelectedInterview(null);
     } catch (error) {
       console.error("Error assigning AI agent:", error);
-      setError("Network error. Please try again.");
+      setError(error.status === 0 ? "Network error. Please try again." : error.message || "Failed to assign AI agent");
     } finally {
       setSaving(false);
     }
@@ -1226,27 +1135,13 @@ export default function InterviewManagement() {
     setError(null);
 
     try {
-      const response = await fetch(
-        `${getBackendUrl()}/api/interviews/${selectedInterview.id}`,
-        {
-          method: "PUT",
-          headers: getAuthHeaders({ "Content-Type": "application/json" }),
-          credentials: "include",
-          body: JSON.stringify(formData),
-        }
-      );
-
-      if (response.ok) {
-        await fetchInterviews();
-        setShowEditModal(false);
-        setSelectedInterview(null);
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        setError(errorData.error || "Failed to update interview");
-      }
+      await api.put(`/api/interviews/${selectedInterview.id}`, formData);
+      await fetchInterviews();
+      setShowEditModal(false);
+      setSelectedInterview(null);
     } catch (error) {
       console.error("Error updating interview:", error);
-      setError("Network error. Please try again.");
+      setError(error.status === 0 ? "Network error. Please try again." : error.message || "Failed to update interview");
     } finally {
       setSaving(false);
     }
@@ -1263,38 +1158,16 @@ export default function InterviewManagement() {
     setError(null);
 
     try {
-      const response = await fetch(
-        `${getBackendUrl()}/api/interviews/${selectedInterview.id}`,
-        {
-          method: "PUT",
-          headers: getAuthHeaders({ "Content-Type": "application/json" }),
-          credentials: "include",
-          body: JSON.stringify({ status: "cancelled" }),
-        }
-      );
-
-      console.log("Cancel response status:", response.status);
-
-      if (response.ok) {
-        console.log("Interview cancelled successfully, refreshing list...");
-        // Successfully cancelled - refresh the list and close modal
-        await fetchInterviews();
-        console.log("List refreshed, now closing modal...");
-        setShowCancelModal(false);
-        setSelectedInterview(null);
-        console.log("Modal closed and interview list refreshed");
-
-        // Force a re-render by updating a dummy state
-        setInterviews((prev) => [...prev]);
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        console.error("Cancel interview error:", errorData);
-        setError(errorData.error || "Failed to cancel interview");
-        // Don't close modal on error so user can try again
-      }
+      await api.put(`/api/interviews/${selectedInterview.id}`, { status: "cancelled" });
+      // Successfully cancelled - refresh the list and close modal
+      await fetchInterviews();
+      setShowCancelModal(false);
+      setSelectedInterview(null);
+      // Force a re-render by updating a dummy state
+      setInterviews((prev) => [...prev]);
     } catch (error) {
       console.error("Error cancelling interview:", error);
-      setError("Network error. Please try again.");
+      setError(error.status === 0 ? "Network error. Please try again." : error.message || "Failed to cancel interview");
       // Don't close modal on error so user can try again
     } finally {
       setSaving(false);
@@ -1308,33 +1181,20 @@ export default function InterviewManagement() {
     setError(null);
 
     try {
-      const response = await fetch(
-        `${getBackendUrl()}/api/organizations/${organizationId}/interviews/${
-          selectedInterview.id
-        }/decision`,
+      await api.post(
+        `/api/organizations/${organizationId}/interviews/${selectedInterview.id}/decision`,
         {
-          method: "POST",
-          headers: getAuthHeaders({ "Content-Type": "application/json" }),
-          credentials: "include",
-          body: JSON.stringify({
-            decision,
-            feedback: feedback || null,
-            rating: rating ? parseInt(rating) : null,
-          }),
+          decision,
+          feedback: feedback || null,
+          rating: rating ? parseInt(rating) : null,
         }
       );
-
-      if (response.ok) {
-        await fetchInterviews();
-        setShowDecisionModal(false);
-        setSelectedInterview(null);
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        setError(errorData.error || "Failed to update decision");
-      }
+      await fetchInterviews();
+      setShowDecisionModal(false);
+      setSelectedInterview(null);
     } catch (error) {
       console.error("Error updating decision:", error);
-      setError("Network error. Please try again.");
+      setError(error.status === 0 ? "Network error. Please try again." : error.message || "Failed to update decision");
     } finally {
       setSaving(false);
     }
@@ -1542,15 +1402,12 @@ export default function InterviewManagement() {
     setError(null);
 
     try {
-      const deletePromises = selectedInterviews.map((interviewId) =>
-        fetch(`${getBackendUrl()}/api/interviews/${interviewId}`, {
-          method: "DELETE",
-          credentials: "include",
-        })
+      const results = await Promise.allSettled(
+        selectedInterviews.map((interviewId) =>
+          api.del(`/api/interviews/${interviewId}`)
+        )
       );
-
-      const results = await Promise.all(deletePromises);
-      const failedDeletes = results.filter((r) => !r.ok);
+      const failedDeletes = results.filter((r) => r.status === "rejected");
 
       if (failedDeletes.length > 0) {
         setError(`Failed to delete ${failedDeletes.length} interview(s)`);

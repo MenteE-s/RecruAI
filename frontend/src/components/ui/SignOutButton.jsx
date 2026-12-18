@@ -2,7 +2,8 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { FiLogOut } from "react-icons/fi";
-import { getBackendUrl, clearLocalAuth } from "../../utils/auth";
+import { clearLocalAuth } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 
 const VARIANT_STYLES = {
   // Solid red button for navbars
@@ -26,10 +27,7 @@ export default function SignOutButton({ variant = "solid", className = "", iconO
     if (signingOut) return;
     setSigningOut(true);
     try {
-      await fetch(`${getBackendUrl()}/api/auth/logout`, {
-        method: "POST",
-        credentials: "include",
-      });
+      await api.post("/api/auth/logout");
     } catch (e) {
       // ignore network errors — still clear local session
     }

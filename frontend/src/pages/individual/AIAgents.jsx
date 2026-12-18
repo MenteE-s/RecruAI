@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { verifyTokenWithServer, getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { verifyTokenWithServer } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { formatDate } from "../../utils/timezone";
 import {
   FiCpu,
@@ -29,12 +30,7 @@ export default function IndividualAIAgents() {
       try {
         const me = await verifyTokenWithServer();
         setUser(me);
-        const agentsRes = await fetch(`${getBackendUrl()}/api/practice-ai-agents`, {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        });
-        if (agentsRes.ok) setAgents(await agentsRes.json());
-        else setError("Failed to load practice AI agents");
+        setAgents(await api.get("/api/practice-ai-agents"));
       } catch {
         setError("Failed to load data");
       } finally {
@@ -49,22 +45,11 @@ export default function IndividualAIAgents() {
     setSaving(true);
     setError(null);
     try {
-      const response = await fetch(`${getBackendUrl()}/api/practice-ai-agents`, {
-        method: "POST",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify(form),
-      });
-      if (response.ok) {
-        const newAgent = await response.json();
-        setAgents([newAgent, ...agents]);
-        setForm({ name: "", industry: "", description: "", custom_instructions: "" });
-      } else {
-        const errorData = await response.json();
-        setError(errorData.error || "Failed to create practice AI agent");
-      }
-    } catch {
-      setError("Network error. Please try again.");
+      const newAgent = await api.post("/api/practice-ai-agents", form);
+      setAgents([newAgent, ...agents]);
+      setForm({ name: "", industry: "", description: "", custom_instructions: "" });
+    } catch (err) {
+      setError(err.message || "Failed to create practice AI agent");
     } finally {
       setSaving(false);
     }
@@ -74,20 +59,12 @@ export default function IndividualAIAgents() {
     setStartingInterview(true);
     setError(null);
     try {
-      const response = await fetch(`${getBackendUrl()}/api/practice-ai-agents/${agentId}/schedule-practice`, {
-        method: "POST",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-      });
-      if (response.ok) {
-        const data = await response.json();
-        window.location.href = `/in/interview/${data.id}`;
-      } else {
-        const errorData = await response.json();
-        setError(errorData.error || "Failed to start practice interview");
-      }
-    } catch {
-      setError("Network error. Please try again.");
+      const data = await api.post(
+        `/api/practice-ai-agents/${agentId}/schedule-practice`
+      );
+      window.location.href = `/in/interview/${data.id}`;
+    } catch (err) {
+      setError(err.message || "Failed to start practice interview");
     } finally {
       setStartingInterview(false);
     }

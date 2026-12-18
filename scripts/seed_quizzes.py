@@ -127,6 +127,9 @@ QUIZZES = [
 
 
 def main():
+    from backend.utils.seed_guard import refuse_in_production
+
+    refuse_in_production()
     app = create_app()
     with app.app_context():
         active = db.session.query(SkillQuestion).filter_by(is_active=True).all()

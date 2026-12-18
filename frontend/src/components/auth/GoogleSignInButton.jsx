@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { getBackendUrl, setAuthSession } from "../../utils/auth";
+import { setAuthSession } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { useToast } from "../ui/ToastContext";
 
 const GIS_SRC = "https://accounts.google.com/gsi/client";
@@ -49,22 +50,9 @@ export default function GoogleSignInButton({
       if (!response?.credential) return;
       setBusy(true);
       try {
-        const res = await fetch(`${getBackendUrl()}${endpoint}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ credential: response.credential }),
+        const data = await api.post(endpoint, {
+          credential: response.credential,
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          showToast({
-            message: data.error || "Google sign-in failed",
-            type: "error",
-            position: "side",
-            duration: 4000,
-          });
-          return;
-        }
         // Login returns tokens; the link endpoint returns only a message.
         if (data.access_token) setAuthSession(data.access_token, data.user);
         showToast({
@@ -74,9 +62,12 @@ export default function GoogleSignInButton({
           duration: 2200,
         });
         if (onSuccess) onSuccess(data);
-      } catch {
+      } catch (err) {
         showToast({
-          message: "Network error during Google sign-in",
+          message:
+            err.status === 0
+              ? "Network error during Google sign-in"
+              : err.message || "Google sign-in failed",
           type: "error",
           position: "side",
           duration: 3500,

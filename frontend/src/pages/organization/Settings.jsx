@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { verifyTokenWithServer, getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { verifyTokenWithServer } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import TimezoneSelector from "../../components/ui/TimezoneSelector";
 import PaymentMethods from "../../components/ui/PaymentMethods";
 import { BILLING_BETA_MESSAGE, BILLING_ENABLED } from "../../utils/billing";
@@ -48,11 +49,8 @@ export default function OrganizationSettings() {
         setUser(userData);
         let orgData = null;
         if (userData && userData.organization_id) {
-          const orgRes = await fetch(`${getBackendUrl()}/api/organizations/${userData.organization_id}`, { headers: getAuthHeaders() });
-          if (orgRes.ok) {
-            orgData = await orgRes.json();
-            setOrganization(orgData);
-          }
+          orgData = await api.get(`/api/organizations/${userData.organization_id}`);
+          setOrganization(orgData);
         }
         setEmailForm({
           accountEmail: userData?.email || "",
@@ -73,11 +71,9 @@ export default function OrganizationSettings() {
     const fetchTeam = async () => {
       setTeamLoading(true);
       try {
-        const res = await fetch(`${getBackendUrl()}/api/organizations/${organization.id}/team-members`, {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        });
-        if (res.ok) setTeamMembers(await res.json());
+        setTeamMembers(
+          await api.get(`/api/organizations/${organization.id}/team-members`)
+        );
       } catch (err) {
         console.error("Failed to load team:", err);
       } finally {
@@ -94,17 +90,10 @@ export default function OrganizationSettings() {
     setInviteBusy(true);
     setTeamMsg(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organization.id}/invite`, {
-        method: "POST",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify({ email: inviteForm.email.trim(), role: inviteForm.role }),
-      });
-      const result = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setTeamMsg({ type: "error", text: result.error || "Failed to invite team member." });
-        return;
-      }
+      const result = await api.post(
+        `/api/organizations/${organization.id}/invite`,
+        { email: inviteForm.email.trim(), role: inviteForm.role }
+      );
       if (result.invitation) {
         setTeamMsg({ type: "success", text: "Invitation email sent. They will appear here after accepting." });
       } else {
@@ -125,16 +114,7 @@ export default function OrganizationSettings() {
     const label = member.user?.name || member.user?.email || "this member";
     if (!window.confirm(`Remove ${label} from the team?`)) return;
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organization.id}/team-members/${member.id}`, {
-        method: "DELETE",
-        headers: getAuthHeaders(),
-        credentials: "include",
-      });
-      const result = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setTeamMsg({ type: "error", text: result.error || "Failed to remove team member." });
-        return;
-      }
+      await api.del(`/api/organizations/${organization.id}/team-members/${member.id}`);
       setTeamMembers((prev) => prev.filter((m) => m.id !== member.id));
       setTeamMsg({ type: "success", text: "Team member removed." });
     } catch (err) {
@@ -164,17 +144,10 @@ export default function OrganizationSettings() {
     }
     setRoleBusy(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organization.id}/team-members/${member.id}`, {
-        method: "PUT",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify({ role: editRole }),
-      });
-      const result = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setTeamMsg({ type: "error", text: result.error || "Failed to update role." });
-        return;
-      }
+      const result = await api.put(
+        `/api/organizations/${organization.id}/team-members/${member.id}`,
+        { role: editRole }
+      );
       setTeamMembers((prev) => prev.map((m) => (m.id === member.id ? result : m)));
       setEditingMemberId(null);
       setTeamMsg({ type: "success", text: "Member role updated." });
@@ -193,36 +166,28 @@ export default function OrganizationSettings() {
     try {
       // 1) Organization contact email (shown to candidates) saves directly.
       if (organization) {
-        const orgRes = await fetch(`${getBackendUrl()}/api/organizations/${organization.id}`, {
-          method: "PUT",
-          headers: getAuthHeaders({ "Content-Type": "application/json" }),
-          credentials: "include",
-          body: JSON.stringify({
-            contact_email: emailForm.contactEmail.trim(),
-            contact_name: emailForm.contactName.trim(),
-          }),
-        });
-        const orgResult = await orgRes.json().catch(() => ({}));
-        if (!orgRes.ok) {
-          setEmailMsg({ type: "error", text: orgResult.error || "Failed to update organization contact email." });
+        try {
+          setOrganization(
+            await api.put(`/api/organizations/${organization.id}`, {
+              contact_email: emailForm.contactEmail.trim(),
+              contact_name: emailForm.contactName.trim(),
+            })
+          );
+        } catch (err) {
+          if (err.status === 0) throw err;
+          setEmailMsg({ type: "error", text: err.message || "Failed to update organization contact email." });
           return;
         }
-        setOrganization(orgResult);
       }
 
       // 2) Account email (login) changes only after proving the NEW address:
       // send it a code, then apply on verification.
       const newAccountEmail = emailForm.accountEmail.trim();
       if (newAccountEmail && user && newAccountEmail !== user.email) {
-        const otpRes = await fetch(`${getBackendUrl()}/api/auth/email/change-request`, {
-          method: "POST",
-          headers: getAuthHeaders({ "Content-Type": "application/json" }),
-          credentials: "include",
-          body: JSON.stringify({ new_email: newAccountEmail }),
-        });
-        const otpResult = await otpRes.json().catch(() => ({}));
-        if (!otpRes.ok) {
-          setEmailMsg({ type: "error", text: otpResult.error || "Could not send a verification code to the new address." });
+        try {
+          await api.post("/api/auth/email/change-request", { new_email: newAccountEmail });
+        } catch (err) {
+          setEmailMsg({ type: "error", text: err.message || "Could not send a verification code to the new address." });
           return;
         }
         setPendingEmail(newAccountEmail);
@@ -253,18 +218,16 @@ export default function OrganizationSettings() {
     setSaving(true);
     try {
       const payload = { company_size: organization.company_size, industry: organization.industry, mission: organization.mission, vision: organization.vision, social_media_links: organization.social_media_links };
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organization.id}/profile`, {
-        method: "PUT",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        setOrganization(await res.json());
-        alert("Profile updated successfully!");
-      } else alert("Failed to update profile");
+      setOrganization(
+        await api.put(`/api/organizations/${organization.id}/profile`, payload)
+      );
+      alert("Profile updated successfully!");
     } catch (err) {
-      alert("Error updating profile");
+      alert(
+        err.status === 0
+          ? "Error updating profile"
+          : err.message || "Failed to update profile"
+      );
     } finally {
       setSaving(false);
     }

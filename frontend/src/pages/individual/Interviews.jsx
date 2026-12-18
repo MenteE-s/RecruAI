@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import MenteeLoader from "../../components/ui/MenteeLoader";
-import { getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { parseUTC } from "../../utils/timezone";
 import DualTime from "../../components/ui/DualTime";
 import {
@@ -81,12 +81,12 @@ export default function Interviews() {
     const load = async () => {
       setLoading(true);
       try {
-        const [upRes, histRes] = await Promise.all([
-          fetch(`${getBackendUrl()}/api/interviews/upcoming`, { credentials: "include", headers: getAuthHeaders() }).catch(() => null),
-          fetch(`${getBackendUrl()}/api/interviews/history`, { credentials: "include", headers: getAuthHeaders() }).catch(() => null),
+        const [upcomingData, historyData] = await Promise.all([
+          api.get("/api/interviews/upcoming").catch(() => null),
+          api.get("/api/interviews/history").catch(() => null),
         ]);
-        if (upRes && upRes.ok) setUpcoming((await upRes.json()).interviews || []);
-        if (histRes && histRes.ok) setHistory((await histRes.json()).interviews || []);
+        if (upcomingData) setUpcoming(upcomingData.interviews || []);
+        if (historyData) setHistory(historyData.interviews || []);
       } catch (e) {
         console.error("Error loading interviews:", e);
       } finally {

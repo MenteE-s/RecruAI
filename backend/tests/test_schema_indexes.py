@@ -39,6 +39,51 @@ def test_invitation_resend_lookup_is_indexed():
     assert "email" in definition
 
 
+def test_search_trigram_and_fts_indexes_exist():
+    """FR-06: substring search and job FTS must not be sequential scans."""
+    indexes = _indexes()
+
+    for name in (
+        "ix_users_name_trgm",
+        "ix_users_headline_trgm",
+        "ix_users_current_position_trgm",
+        "ix_users_current_company_trgm",
+        "ix_users_location_trgm",
+        "ix_organizations_name_trgm",
+        "ix_organizations_industry_trgm",
+        "ix_organizations_location_trgm",
+        "ix_posts_location_trgm",
+    ):
+        assert name in indexes, f"missing trigram index {name}"
+        assert "gin" in indexes[name].lower()
+
+    assert "ix_posts_search_vector" in indexes
+    assert "gin" in indexes["ix_posts_search_vector"].lower()
+
+
+def test_post_search_vector_is_a_stored_generated_column(make_org):
+    from backend.models import Post
+
+    generated = db.session.execute(
+        text(
+            "SELECT is_generated FROM information_schema.columns "
+            "WHERE table_name = 'posts' AND column_name = 'search_vector'"
+        )
+    ).scalar()
+    assert generated == "ALWAYS"
+
+    org = make_org()
+    post = Post(organization_id=org.id, title="Kubernetes Engineer", status="active")
+    db.session.add(post)
+    db.session.commit()
+
+    vector = db.session.execute(
+        text("SELECT search_vector::text FROM posts WHERE id = :id"), {"id": post.id}
+    ).scalar()
+    # English stemming: "Kubernetes" is stored as the lexeme "kubernet".
+    assert "kubernet" in vector
+
+
 def test_token_lookups_remain_unique():
     indexes = _indexes()
 

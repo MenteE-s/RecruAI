@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getBackendUrl, getAuthHeaders, getCurrentUser } from "../../utils/auth";
+import { getCurrentUser } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { formatDate } from "../../utils/timezone";
 import socketService from "../../utils/socket";
 import { FiBriefcase, FiBarChart2 } from "react-icons/fi";
@@ -30,12 +31,9 @@ export default function Pipeline() {
   const fetchPipelineData = useCallback(async () => {
     if (!orgId) return;
     try {
-      const res = await fetch(`${getBackendUrl()}/api/pipeline/${orgId}`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) {
-        const data = await res.json();
-        setPipelineData(data);
-        if (data.length > 0 && !selectedPost) setSelectedPost(data[0].post.id);
-      }
+      const data = await api.get(`/api/pipeline/${orgId}`);
+      setPipelineData(data);
+      if (data.length > 0 && !selectedPost) setSelectedPost(data[0].post.id);
     } catch (e) { console.error(e); } finally { setLoading(false); }
   }, [orgId, selectedPost]);
 
@@ -49,8 +47,8 @@ export default function Pipeline() {
 
   const updatePipelineStage = async (applicationId, newStage) => {
     try {
-      const res = await fetch(`${getBackendUrl()}/api/pipeline/application/${applicationId}/stage`, { method: "PUT", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify({ pipeline_stage: newStage }) });
-      if (res.ok) fetchPipelineData();
+      await api.put(`/api/pipeline/application/${applicationId}/stage`, { pipeline_stage: newStage });
+      fetchPipelineData();
     } catch (e) { console.error(e); }
   };
 

@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta
 
+import pytest
+
 from backend.extensions import db
 from backend.models import OutboxEvent
 from backend.models.outbox_event import (
@@ -147,6 +149,7 @@ def test_kafka_event_dispatch(monkeypatch, app):
     assert calls and calls[0][0][0] == "user_registered"
 
 
+@pytest.mark.committed_db
 def test_notification_create_dispatch(app, make_user):
     from backend.models import Notification
 
@@ -161,6 +164,27 @@ def test_notification_create_dispatch(app, make_user):
     created = Notification.query.filter_by(user_id=user.id).all()
     assert len(created) == 1
     assert created[0].title == "Hello"
+
+
+def test_notification_payload_is_allowlisted(app):
+    """AP4: notes/PII cannot ride along in the durable outbox payload."""
+    from backend.utils import outbox as outbox_module
+    from backend.utils.outbox import NOTIFICATION_PAYLOAD_FIELDS
+
+    with pytest.raises(ValueError):
+        outbox_module.enqueue_notification(
+            1, "referral_signup", "Hi", "There", internal_note="do not leak"
+        )
+
+    event = outbox_module.enqueue_notification(
+        1, "referral_signup", "Hi", "There", related_post_id=5
+    )
+
+    assert set(event.payload) == {
+        "user_id", "notification_type", "title", "message", "extra",
+    }
+    assert event.payload["extra"] == {"related_post_id": 5}
+    assert "related_post_id" in NOTIFICATION_PAYLOAD_FIELDS
 
 
 def test_forgot_password_queues_instead_of_sending(monkeypatch, client, make_user):
@@ -183,6 +207,7 @@ def test_forgot_password_queues_instead_of_sending(monkeypatch, client, make_use
     assert event.status in (STATUS_PENDING, STATUS_DONE)
 
 
+@pytest.mark.committed_db
 def test_outbox_health_reports_backlog(client, make_user):
     with client.application.app_context():
         outbox_module.enqueue_email(

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getBackendUrl, getUploadUrl, getAuthHeaders } from "../../utils/auth";
+import { getUploadUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { FiMail, FiBriefcase, FiAward, FiBook, FiCode, FiFolder, FiFileText, FiHeart, FiGlobe, FiStar, FiArrowLeft, FiMapPin, FiCalendar, FiEdit2, FiCheckCircle } from "react-icons/fi";
 import EmploymentBadge, { employmentMeta } from "../../components/ui/EmploymentStatus";
 
@@ -28,23 +29,21 @@ export default function UserProfile() {
   const fetchProfileData = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await fetch(`${getBackendUrl()}/api/profile/user/${userId}`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) setProfileData(await res.json());
-      else setError((await res.json().catch(() => ({}))).error || "Failed to load profile");
-    } catch { setError("Network error"); }
-    finally { setLoading(false); }
+      setProfileData(await api.get(`/api/profile/user/${userId}`));
+    } catch (err) {
+      setError(err.status === 0 ? "Network error" : err.message || "Failed to load profile");
+    } finally { setLoading(false); }
   }, [userId]);
   const fetchCurrentUser = useCallback(async () => {
     try {
-      const res = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) setCurrentUser((await res.json()).user);
+      setCurrentUser((await api.get("/api/auth/me")).user);
     } catch {}
   }, []);
   const checkIfLiked = useCallback(async () => {
     if (!currentUser || !userId) return;
     try {
-      const res = await fetch(`${getBackendUrl()}/api/users/${currentUser.id}/is-favorite/${userId}`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok && (await res.json()).favorited) setLikedProfiles((prev) => new Set(prev).add(userId));
+      const data = await api.get(`/api/users/${currentUser.id}/is-favorite/${userId}`);
+      if (data.favorited) setLikedProfiles((prev) => new Set(prev).add(userId));
     } catch {}
   }, [currentUser, userId]);
   useEffect(() => { fetchProfileData(); fetchCurrentUser(); }, [fetchProfileData, fetchCurrentUser]);
@@ -58,9 +57,7 @@ export default function UserProfile() {
     const wasLiked = likedProfiles.has(key);
     setLikedProfiles((prev) => { const n = new Set(prev); if (wasLiked) n.delete(key); else n.add(key); return n; });
     try {
-      const res = await fetch(`${getBackendUrl()}/api/users/${currentUser.id}/toggle-favorite/${targetUserId}`, { method: "POST", credentials: "include", headers: getAuthHeaders() });
-      if (!res.ok) throw new Error();
-      const data = await res.json();
+      const data = await api.post(`/api/users/${currentUser.id}/toggle-favorite/${targetUserId}`);
       setLikedProfiles((prev) => { const n = new Set(prev); if (data.favorited) n.add(key); else n.delete(key); return n; });
     } catch {
       setLikedProfiles((prev) => { const n = new Set(prev); if (wasLiked) n.add(key); else n.delete(key); return n; });

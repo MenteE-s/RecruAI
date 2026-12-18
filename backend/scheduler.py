@@ -68,16 +68,19 @@ def _job_mentorship_nudges(app):
     return {"rows_updated": summary.get("created", 0), "detail": str(summary)}
 
 
+PROFILE_ANALYTICS_RETENTION_DAYS = 90
+
+
 def _job_retention_cleanup():
-    """Delete consumed/expired OTPs older than 24h (P2-08).
+    """Delete consumed/expired OTPs older than 24h (P2-08) and old analytics.
 
     OTP rows hold HMACs, not codes, but they and their email/IP metadata must
-    not accumulate forever. Security events are log-only (no table) and need
-    no cleanup.
+    not accumulate forever. Profile analytics is already anonymized at write
+    time (FR-08); it still gets a retention window instead of growing forever.
     """
     from datetime import timedelta
 
-    from .models import EmailOtp
+    from .models import EmailOtp, ProfileAnalytics
 
     cutoff = datetime.utcnow() - timedelta(hours=24)
     deleted = (
@@ -86,8 +89,21 @@ def _job_retention_cleanup():
             ((EmailOtp.consumed_at.isnot(None)) | (EmailOtp.expires_at < cutoff)),
         ).delete(synchronize_session=False)
     )
+
+    analytics_cutoff = datetime.utcnow() - timedelta(
+        days=PROFILE_ANALYTICS_RETENTION_DAYS
+    )
+    analytics_deleted = (
+        ProfileAnalytics.query.filter(
+            ProfileAnalytics.viewed_at < analytics_cutoff
+        ).delete(synchronize_session=False)
+    )
+
     db.session.commit()
-    return {"rows_updated": deleted, "detail": "expired/consumed otps"}
+    return {
+        "rows_updated": deleted + analytics_deleted,
+        "detail": "expired/consumed otps; profile analytics past retention",
+    }
 
 
 # (id, interval seconds, callable). The interval is used both by APScheduler and

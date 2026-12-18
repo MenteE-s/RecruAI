@@ -59,6 +59,15 @@ class Organization(db.Model):
             "subscription_status",
             "trial_start_date",
         ),
+        # Substring search over company fields (see the users trigram indexes).
+        db.Index("ix_organizations_name_trgm", "name", postgresql_using="gin",
+                 postgresql_ops={"name": "gin_trgm_ops"}),
+        db.Index("ix_organizations_industry_trgm", "industry",
+                 postgresql_using="gin",
+                 postgresql_ops={"industry": "gin_trgm_ops"}),
+        db.Index("ix_organizations_location_trgm", "location",
+                 postgresql_using="gin",
+                 postgresql_ops={"location": "gin_trgm_ops"}),
     )
 
     users = db.relationship("User", back_populates="organization", foreign_keys="User.organization_id")

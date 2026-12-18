@@ -3,13 +3,8 @@ import { useParams, Link, useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import FollowButton from "../../components/ui/FollowButton";
 import MenteeLoader from "../../components/ui/MenteeLoader";
-import {
-
-getUploadUrl,
-getBackendUrl,
-getAuthHeaders,
-postPath
-} from "../../utils/auth";
+import { getUploadUrl, postPath } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiX,
   FiEdit2,
@@ -129,21 +124,16 @@ export default function OrganizationProfile() {
   useEffect(() => {
     const loadProfileData = async () => {
       try {
-        const userRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-        if (!userRes.ok) throw new Error("Failed to get user");
-        const userData = await userRes.json();
+        const userData = await api.get("/api/auth/me");
         const currentUserOrgId = userData.user.organization_id;
 
         // Slug form is the canonical URL, so resolve it to an id first and
         // keep the rest of this component working off ids internally.
         let resolvedId = orgId ? parseInt(orgId, 10) : null;
         if (!resolvedId && slug) {
-          const bySlug = await fetch(
-            `${getBackendUrl()}/api/organizations/by-slug/${encodeURIComponent(slug)}`,
-            { credentials: "include", headers: getAuthHeaders() }
+          const slugged = await api.get(
+            `/api/organizations/by-slug/${encodeURIComponent(slug)}`
           );
-          if (!bySlug.ok) throw new Error("Company not found");
-          const slugged = await bySlug.json();
           resolvedId = slugged.id;
         }
         const targetId = resolvedId || currentUserOrgId;
@@ -153,9 +143,7 @@ export default function OrganizationProfile() {
         // Edit rights are "is this my page", decided on the resolved id. With no
         // id at all (bare /org/profile) we fall back to the caller's own page.
         setCanEdit(resolvedId ? resolvedId === currentUserOrgId : true);
-        const orgRes = await fetch(`${getBackendUrl()}/api/organizations/${targetId}`, { credentials: "include", headers: getAuthHeaders() });
-        if (!orgRes.ok) throw new Error("Failed to load organization profile");
-        const orgData = await orgRes.json();
+        const orgData = await api.get(`/api/organizations/${targetId}`);
         setProfileData({ name: orgData.name || "", description: orgData.description || "", website: orgData.website || "", company_size: orgData.company_size || "", industry: orgData.industry || "", employee_count: orgData.employee_count ?? null, company_type: orgData.company_type || "", founded_year: orgData.founded_year ?? null, location: orgData.location || "", mission: orgData.mission || "", vision: orgData.vision || "", social_media_links: orgData.social_media_links || [], profile_image: orgData.profile_image || "", banner_image: orgData.banner_image || "", subscription_status: orgData.subscription_status || null });
       } catch (e) {
         setError("Failed to load profile data");
@@ -170,8 +158,7 @@ export default function OrganizationProfile() {
     const fetchPosts = async () => {
       setPostsLoading(true);
       try {
-        const res = await fetch(`${getBackendUrl()}/api/organizations/${id}/posts`, { credentials: "include", headers: getAuthHeaders() });
-        if (res.ok) setPosts(await res.json());
+        setPosts(await api.get(`/api/organizations/${id}/posts`));
       } catch (e) { console.error("Failed to load posts:", e); }
       finally { setPostsLoading(false); }
     };
@@ -183,22 +170,18 @@ export default function OrganizationProfile() {
     const fetchTeam = async () => {
       setTeamLoading(true);
       try {
-        const res = await fetch(`${getBackendUrl()}/api/organizations/${targetOrgId}/team-members`, { credentials: "include", headers: getAuthHeaders() });
-        if (res.ok) {
-          const members = await res.json();
-          setTeamMembers(Array.isArray(members) ? members : []);
-          // Pre-check starred state so stars render correctly on first paint
-          if (currentUserId && Array.isArray(members) && members.length > 0) {
-            const checks = await Promise.all(members.map((m) => {
-              const uid = m.user?.id;
-              if (!uid) return null;
-              return fetch(`${getBackendUrl()}/api/users/${currentUserId}/is-favorite/${uid}`, { credentials: "include", headers: getAuthHeaders() })
-                .then((r) => (r.ok ? r.json() : null))
-                .then((d) => (d && d.favorited ? uid : null))
-                .catch(() => null);
-            }));
-            setStarred(new Set(checks.filter(Boolean)));
-          }
+        const members = await api.get(`/api/organizations/${targetOrgId}/team-members`);
+        setTeamMembers(Array.isArray(members) ? members : []);
+        // Pre-check starred state so stars render correctly on first paint
+        if (currentUserId && Array.isArray(members) && members.length > 0) {
+          const checks = await Promise.all(members.map((m) => {
+            const uid = m.user?.id;
+            if (!uid) return null;
+            return api.get(`/api/users/${currentUserId}/is-favorite/${uid}`)
+              .then((d) => (d && d.favorited ? uid : null))
+              .catch(() => null);
+          }));
+          setStarred(new Set(checks.filter(Boolean)));
         }
       } catch (e) { console.error("Failed to load team:", e); }
       finally { setTeamLoading(false); }
@@ -211,9 +194,7 @@ export default function OrganizationProfile() {
     const wasStarred = starred.has(targetUserId);
     setStarred((prev) => { const n = new Set(prev); if (wasStarred) n.delete(targetUserId); else n.add(targetUserId); return n; });
     try {
-      const res = await fetch(`${getBackendUrl()}/api/users/${currentUserId}/toggle-favorite/${targetUserId}`, { method: "POST", credentials: "include", headers: getAuthHeaders() });
-      if (!res.ok) throw new Error();
-      const data = await res.json();
+      const data = await api.post(`/api/users/${currentUserId}/toggle-favorite/${targetUserId}`);
       setStarred((prev) => { const n = new Set(prev); if (data.favorited) n.add(targetUserId); else n.delete(targetUserId); return n; });
     } catch {
       setStarred((prev) => { const n = new Set(prev); if (wasStarred) n.add(targetUserId); else n.delete(targetUserId); return n; });
@@ -224,16 +205,14 @@ export default function OrganizationProfile() {
     if (!canEdit) return;
     setSaving(true);
     try {
-      const userRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-      const userData = await userRes.json();
+      const userData = await api.get("/api/auth/me");
       const targetOrgId = orgId || userData.user.organization_id;
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${targetOrgId}`, { method: "PUT", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify({ name: data.name, description: data.description, website: data.website }) });
-      if (res.ok) {
-        const result = await res.json();
-        setProfileData((p) => ({ ...p, name: result.name, description: result.description, website: result.website }));
-        setEditingSection(null);
-      } else setError("Failed to save basic info");
-    } catch { setError("Network error. Please try again."); }
+      const result = await api.put(`/api/organizations/${targetOrgId}`, { name: data.name, description: data.description, website: data.website });
+      setProfileData((p) => ({ ...p, name: result.name, description: result.description, website: result.website }));
+      setEditingSection(null);
+    } catch (err) {
+      setError(err.status === 0 ? "Network error. Please try again." : err.message || "Failed to save basic info");
+    }
     finally { setSaving(false); }
   };
 
@@ -241,19 +220,14 @@ export default function OrganizationProfile() {
     if (!canEdit) return;
     setSaving(true);
     try {
-      const userRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-      const userData = await userRes.json();
+      const userData = await api.get("/api/auth/me");
       const targetOrgId = orgId || userData.user.organization_id;
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${targetOrgId}/profile`, { method: "PUT", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify({ company_size: data.company_size, company_type: data.company_type, employee_count: data.employee_count, founded_year: data.founded_year, industry: data.industry, location: data.location, mission: data.mission, vision: data.vision }) });
-      if (res.ok) {
-        const result = await res.json();
-        setProfileData((p) => ({ ...p, company_size: result.company_size, company_type: result.company_type, employee_count: result.employee_count, founded_year: result.founded_year, industry: result.industry, location: result.location, mission: result.mission, vision: result.vision }));
-        setEditingSection(null);
-      } else {
-        const body = await res.json().catch(() => ({}));
-        setError(body.error || "Failed to save extended profile");
-      }
-    } catch { setError("Network error. Please try again."); }
+      const result = await api.put(`/api/organizations/${targetOrgId}/profile`, { company_size: data.company_size, company_type: data.company_type, employee_count: data.employee_count, founded_year: data.founded_year, industry: data.industry, location: data.location, mission: data.mission, vision: data.vision });
+      setProfileData((p) => ({ ...p, company_size: result.company_size, company_type: result.company_type, employee_count: result.employee_count, founded_year: result.founded_year, industry: result.industry, location: result.location, mission: result.mission, vision: result.vision }));
+      setEditingSection(null);
+    } catch (err) {
+      setError(err.status === 0 ? "Network error. Please try again." : err.message || "Failed to save extended profile");
+    }
     finally { setSaving(false); }
   };
 
@@ -261,16 +235,14 @@ export default function OrganizationProfile() {
     if (!canEdit) return;
     setSaving(true);
     try {
-      const userRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-      const userData = await userRes.json();
+      const userData = await api.get("/api/auth/me");
       const targetOrgId = orgId || userData.user.organization_id;
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${targetOrgId}/profile`, { method: "PUT", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify({ social_media_links: links }) });
-      if (res.ok) {
-        const result = await res.json();
-        setProfileData((p) => ({ ...p, social_media_links: result.social_media_links || [] }));
-        setEditingSection(null);
-      } else setError("Failed to save social media links");
-    } catch { setError("Network error. Please try again."); }
+      const result = await api.put(`/api/organizations/${targetOrgId}/profile`, { social_media_links: links });
+      setProfileData((p) => ({ ...p, social_media_links: result.social_media_links || [] }));
+      setEditingSection(null);
+    } catch (err) {
+      setError(err.status === 0 ? "Network error. Please try again." : err.message || "Failed to save social media links");
+    }
     finally { setSaving(false); }
   };
 
@@ -278,21 +250,16 @@ export default function OrganizationProfile() {
     if (!canEdit) return;
     setUploadingImage(true);
     try {
-      const userRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-      const userData = await userRes.json();
+      const userData = await api.get("/api/auth/me");
       const targetOrgId = orgId || userData.user.organization_id;
       const formData = new FormData();
       formData.append(imageType === "profile" ? "profile_image" : "banner_image", file);
-      const endpoint = imageType === "profile" ? `${getBackendUrl()}/api/organizations/${targetOrgId}/upload-profile-image` : `${getBackendUrl()}/api/organizations/${targetOrgId}/upload-banner-image`;
-      const res = await fetch(endpoint, { method: "POST", headers: getAuthHeaders(), credentials: "include", body: formData });
-      if (res.ok) {
-        const result = await res.json();
-        setProfileData((p) => ({ ...p, [imageType === "profile" ? "profile_image" : "banner_image"]: result[imageType === "profile" ? "profile_image" : "banner_image"] }));
-      } else {
-        const err = await res.json();
-        setError(err.error || `Failed to upload ${imageType} image`);
-      }
-    } catch { setError("Network error. Please try again."); }
+      const endpoint = imageType === "profile" ? `/api/organizations/${targetOrgId}/upload-profile-image` : `/api/organizations/${targetOrgId}/upload-banner-image`;
+      const result = await api.post(endpoint, formData);
+      setProfileData((p) => ({ ...p, [imageType === "profile" ? "profile_image" : "banner_image"]: result[imageType === "profile" ? "profile_image" : "banner_image"] }));
+    } catch (err) {
+      setError(err.status === 0 ? "Network error. Please try again." : err.message || `Failed to upload ${imageType} image`);
+    }
     finally { setUploadingImage(false); }
   };
 
@@ -300,13 +267,13 @@ export default function OrganizationProfile() {
     if (!canEdit) return;
     setSaving(true);
     try {
-      const userRes = await fetch(`${getBackendUrl()}/api/auth/me`, { credentials: "include", headers: getAuthHeaders() });
-      const userData = await userRes.json();
+      const userData = await api.get("/api/auth/me");
       const targetOrgId = orgId || userData.user.organization_id;
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${targetOrgId}/profile`, { method: "PUT", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify({ [imageType === "profile" ? "profile_image" : "banner_image"]: null }) });
-      if (res.ok) setProfileData((p) => ({ ...p, [imageType === "profile" ? "profile_image" : "banner_image"]: "" }));
-      else setError(`Failed to remove ${imageType} image`);
-    } catch { setError("Network error. Please try again."); }
+      await api.put(`/api/organizations/${targetOrgId}/profile`, { [imageType === "profile" ? "profile_image" : "banner_image"]: null });
+      setProfileData((p) => ({ ...p, [imageType === "profile" ? "profile_image" : "banner_image"]: "" }));
+    } catch (err) {
+      setError(err.status === 0 ? "Network error. Please try again." : err.message || `Failed to remove ${imageType} image`);
+    }
     finally { setSaving(false); }
   };
 

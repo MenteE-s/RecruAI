@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import SafeMarkdown from "../ui/SafeMarkdown";
 import ThinkingDisplay from "./ThinkingDisplay";
 import { formatTime as formatTimeTz } from "../../utils/timezone";
-import { getBackendUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 
 const TextInterview = ({
   interviewId,
@@ -93,21 +93,9 @@ const TextInterview = ({
   const handleCompleteInterview = async () => {
     setIsCompleting(true);
     try {
-      const response = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}/complete`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-        }
-      );
-
-      if (response.ok) {
-        // Redirect to analysis page after completion
-        window.location.href = `/in/interviews/${interviewId}/analysis`;
-      } else {
-        throw new Error("Failed to complete interview");
-      }
+      await api.post(`/api/interviews/${interviewId}/complete`);
+      // Redirect to analysis page after completion
+      window.location.href = `/in/interviews/${interviewId}/analysis`;
     } catch (error) {
       console.error("Error completing interview:", error);
       alert("Failed to complete interview. Please try again.");

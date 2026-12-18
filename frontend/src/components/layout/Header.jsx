@@ -1,6 +1,7 @@
 import { useNavigate, useLocation } from "react-router-dom";
 import { useState, useEffect, useRef } from "react";
-import { getCurrentUser, getUploadUrl, getBackendUrl, getAuthHeaders, orgPath } from "../../utils/auth";
+import { getCurrentUser, getUploadUrl, orgPath } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import SignOutButton from "../ui/SignOutButton";
 import GlobalSearch from "../search/GlobalSearch";
 import {
@@ -37,14 +38,8 @@ export default function Header() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`${getBackendUrl()}/api/notifications/stats`, {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        });
-        if (!cancelled && res.ok) {
-          const data = await res.json();
-          setUnreadCount(Number(data.unread) || 0);
-        }
+        const data = await api.get("/api/notifications/stats");
+        if (!cancelled) setUnreadCount(Number(data.unread) || 0);
       } catch {
         // leave previous count on network errors
       }

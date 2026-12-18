@@ -18,12 +18,13 @@ from datetime import datetime, timedelta
 from flask import request, jsonify, current_app
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy import func, or_
+from sqlalchemy.orm import contains_eager
 
 from .. import api_bp
 from ...extensions import db
 from ...models import User, Organization, Post
 from ...utils.org_permissions import ORG_VIEW, get_permitted_org_ids
-from ...utils.security import sanitize_input, log_security_event
+from ...utils.security import sanitize_input, log_security_event, escape_like
 
 
 # Capped hard: this endpoint is unauthenticated-cost-free but cheap to hammer,
@@ -48,35 +49,30 @@ def _managed_org_ids(user):
     return get_permitted_org_ids(user, permission=ORG_VIEW)
 
 
-def _escape_like(term):
-    """Escape LIKE wildcards so a literal % or _ can't widen the match."""
-    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
 def _search_people(term, caller_id, limit, location=None):
     """Prefix matches first, then substring — same ordering people expect
     from a name box. Ranked in SQL so the limit keeps the best rows."""
-    pattern = f"%{_escape_like(term)}%"
-    prefix = f"{_escape_like(term)}%"
+    pattern = f"%{escape_like(term)}%"
 
     q = User.query.filter(
         User.role == "individual",
         User.is_discoverable.is_(True),
         or_(
-            User.name.ilike(pattern),
-            User.headline.ilike(pattern),
-            User.current_position.ilike(pattern),
-            User.current_company.ilike(pattern),
-            User.location.ilike(pattern),
+            User.name.ilike(pattern, escape="\\"),
+            User.headline.ilike(pattern, escape="\\"),
+            User.current_position.ilike(pattern, escape="\\"),
+            User.current_company.ilike(pattern, escape="\\"),
+            User.location.ilike(pattern, escape="\\"),
         ),
     )
     if caller_id is not None:
         q = q.filter(User.id != caller_id)
     if location:
-        q = q.filter(User.location.ilike(f"%{_escape_like(location)}%", escape="\\"))
+        q = q.filter(User.location.ilike(f"%{escape_like(location)}%", escape="\\"))
 
-    exact = func.lower(User.name) == term.lower()
-    is_prefix = func.lower(User.name).like(term.lower() + "%")
+    # ilike for all three forms so one trigram index on name serves them.
+    exact = User.name.ilike(escape_like(term), escape="\\")
+    is_prefix = User.name.ilike(escape_like(term) + "%", escape="\\")
     q = q.order_by(
         # An exact name beats a prefix, which beats a mid-string hit.
         exact.desc(),
@@ -90,26 +86,26 @@ def _search_people(term, caller_id, limit, location=None):
 
 
 def _search_companies(term, managed_ids, limit, location=None, industry=None):
-    pattern = f"%{_escape_like(term)}%"
+    pattern = f"%{escape_like(term)}%"
 
     q = Organization.query.filter(
         or_(
-            Organization.name.ilike(pattern),
-            Organization.industry.ilike(pattern),
-            Organization.location.ilike(pattern),
+            Organization.name.ilike(pattern, escape="\\"),
+            Organization.industry.ilike(pattern, escape="\\"),
+            Organization.location.ilike(pattern, escape="\\"),
         )
     )
     if location:
-        q = q.filter(Organization.location.ilike(f"%{_escape_like(location)}%", escape="\\"))
+        q = q.filter(Organization.location.ilike(f"%{escape_like(location)}%", escape="\\"))
     if industry:
-        q = q.filter(Organization.industry.ilike(f"%{_escape_like(industry)}%", escape="\\"))
+        q = q.filter(Organization.industry.ilike(f"%{escape_like(industry)}%", escape="\\"))
     # Private pages stay visible only to whoever administers them.
     q = q.filter(
         or_(Organization.is_public.is_(True), Organization.id.in_(managed_ids))
     ) if managed_ids else q.filter(Organization.is_public.is_(True))
 
-    exact = func.lower(Organization.name) == term.lower()
-    is_prefix = func.lower(Organization.name).like(term.lower() + "%")
+    exact = Organization.name.ilike(escape_like(term), escape="\\")
+    is_prefix = Organization.name.ilike(escape_like(term) + "%", escape="\\")
     q = q.order_by(exact.desc(), is_prefix.desc(), Organization.name.asc()).limit(limit)
 
     out = []
@@ -137,31 +133,17 @@ def _search_jobs(term, limit, location=None, employment_type=None, posted_within
     The organization name is matched too: searching a company should surface
     its open roles, not just a company card with no related posts underneath.
     """
-    pattern = f"%{_escape_like(term)}%"
+    pattern = f"%{escape_like(term)}%"
     org_name_match = Organization.name.ilike(pattern, escape="\\")
-    org_name_exact = func.lower(Organization.name) == term.lower()
-    org_name_prefix = func.lower(Organization.name).like(
-        _escape_like(term.lower()) + "%", escape="\\"
+    # ilike (not lower(...) = / like) so all three forms share one trigram index.
+    org_name_exact = Organization.name.ilike(escape_like(term), escape="\\")
+    org_name_prefix = Organization.name.ilike(
+        escape_like(term) + "%", escape="\\"
     )
 
-    doc = (
-        func.setweight(func.to_tsvector("english", func.coalesce(Post.title, "")), "A")
-        .op("||")(
-            func.setweight(
-                func.to_tsvector("english", func.coalesce(Post.category, "")), "B"
-            )
-        )
-        .op("||")(
-            func.setweight(
-                func.to_tsvector(
-                    "english",
-                    func.coalesce(Post.location, "") + " "
-                    + func.coalesce(Post.description, ""),
-                ),
-                "C",
-            )
-        )
-    )
+    # Stored generated column + GIN index, instead of rebuilding the document
+    # (and scanning every post) on every keystroke.
+    doc = Post.search_vector
     tsq = func.plainto_tsquery("english", term)
 
     # A job is only as public as the page that owns it.
@@ -171,12 +153,15 @@ def _search_jobs(term, limit, location=None, employment_type=None, posted_within
 
     q = (
         Post.query.join(Organization, Post.organization_id == Organization.id)
+        # The join is already there; populate each post's organization from it
+        # instead of letting the serializer lazy-load one query per result.
+        .options(contains_eager(Post.organization))
         .filter(Post.status == "active", Post.organization_id.in_(public_org_ids))
         # A title/description hit or a hit on the company that owns the role.
         .filter(or_(func.ts_rank(doc, tsq) > 1e-6, org_name_match))
     )
     if location:
-        q = q.filter(Post.location.ilike(f"%{_escape_like(location)}%", escape="\\"))
+        q = q.filter(Post.location.ilike(f"%{escape_like(location)}%", escape="\\"))
     if employment_type:
         q = q.filter(func.lower(Post.employment_type) == employment_type.lower())
     if posted_within_days:

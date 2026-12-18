@@ -1,6 +1,7 @@
 import React, { useCallback, useState, useEffect } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { verifyTokenWithServer, getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { verifyTokenWithServer } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { useToast } from "../../components/ui/ToastContext";
 import { formatDate } from "../../utils/timezone";
 import { FiCpu, FiPlus, FiEdit2, FiTrash2, FiPlay, FiCalendar, FiAlertCircle } from "react-icons/fi";
@@ -22,9 +23,7 @@ export default function AIAgents() {
     if (!organizationId) return;
     setLoading(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/${organizationId}/ai-agents`, { credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) setAgents(await res.json());
-      else showToast({ message: (await res.json().catch(() => ({})))?.error || "Failed to load AI agents", type: "error" });
+      setAgents(await api.get(`/api/organizations/${organizationId}/ai-agents`));
     } catch { showToast({ message: "Failed to load AI agents", type: "error" }); }
     finally { setLoading(false); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -51,20 +50,19 @@ export default function AIAgents() {
     const targetOrgId = editingAgent ? editingAgent.organization_id : organizationId;
     if (!targetOrgId) { showToast({ message: "Unable to determine your organization. Please refresh and try again.", type: "error" }); return; }
     try {
-      const url = editingAgent ? `${getBackendUrl()}/api/ai-agents/${editingAgent.id}` : `${getBackendUrl()}/api/organizations/${targetOrgId}/ai-agents`;
-      const method = editingAgent ? "PUT" : "POST";
+      const path = editingAgent ? `/api/ai-agents/${editingAgent.id}` : `/api/organizations/${targetOrgId}/ai-agents`;
       const payload = { ...formData, system_prompt: formData.system_prompt?.trim() };
       if (!payload.system_prompt) delete payload.system_prompt;
-      const res = await fetch(url, { method, headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify(payload) });
-      if (res.ok) { await fetchAgents(); resetForm(); showToast({ message: editingAgent ? "AI agent updated successfully!" : "AI agent created successfully!", type: "success" }); } else showToast({ message: "Failed to save AI agent", type: "error" });
-    } catch { showToast({ message: "Failed to save AI agent", type: "error" }); }
+      await api.request(path, { method: editingAgent ? "PUT" : "POST", body: payload });
+      await fetchAgents(); resetForm(); showToast({ message: editingAgent ? "AI agent updated successfully!" : "AI agent created successfully!", type: "success" });
+    } catch (err) { showToast({ message: err.message || "Failed to save AI agent", type: "error" }); }
   };
   const handleDelete = async (agentId) => {
     if (!window.confirm("Are you sure you want to delete this AI agent?")) return;
     try {
-      const res = await fetch(`${getBackendUrl()}/api/ai-agents/${agentId}`, { method: "DELETE", credentials: "include", headers: getAuthHeaders() });
-      if (res.ok) { await fetchAgents(); showToast({ message: "AI agent deleted successfully", type: "success" }); }
-    } catch { showToast({ message: "Failed to delete AI agent", type: "error" }); }
+      await api.del(`/api/ai-agents/${agentId}`);
+      await fetchAgents(); showToast({ message: "AI agent deleted successfully", type: "success" });
+    } catch (err) { showToast({ message: err.message || "Failed to delete AI agent", type: "error" }); }
   };
   const handleEdit = (agent) => {
     setEditingAgent(agent);
@@ -74,9 +72,9 @@ export default function AIAgents() {
   const handleTestAgent = async () => {
     if (!testingAgent || !testMessage.trim()) return;
     try {
-      const res = await fetch(`${getBackendUrl()}/api/ai-agents/${testingAgent.id}/test`, { method: "POST", headers: getAuthHeaders({ "Content-Type": "application/json" }), credentials: "include", body: JSON.stringify({ message: testMessage }) });
-      if (res.ok) { setTestResponse((await res.json()).response); showToast({ message: "Agent test completed", type: "success" }); }
-    } catch { showToast({ message: "Failed to test agent", type: "error" }); }
+      const data = await api.post(`/api/ai-agents/${testingAgent.id}/test`, { message: testMessage });
+      setTestResponse(data.response); showToast({ message: "Agent test completed", type: "success" });
+    } catch (err) { showToast({ message: err.message || "Failed to test agent", type: "error" }); }
   };
   const resetForm = () => { setFormData({ name: "", industry: "", description: "", system_prompt: "", custom_instructions: "", is_active: true }); setEditingAgent(null); setShowCreateForm(false); };
   const industries = ["Software Engineering", "Data Science", "Product Management", "Marketing", "Sales", "Design", "Finance", "Human Resources", "Operations", "Customer Success"];

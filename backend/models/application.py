@@ -5,6 +5,12 @@ from backend.utils.timezone_utils import utc_iso
 class Application(db.Model):
     __tablename__ = "applications"
 
+    # One application per candidate per job, enforced by the database: the
+    # route's existence check alone loses to two concurrent submits.
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "post_id", name="uq_applications_user_post"),
+    )
+
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
     post_id = db.Column(db.Integer, db.ForeignKey("posts.id"), nullable=False)

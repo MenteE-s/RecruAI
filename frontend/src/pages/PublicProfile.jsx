@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams } from "react-router-dom";
 import Card from "../components/ui/Card";
-import { getBackendUrl, getUploadUrl } from "../utils/auth";
+import { getUploadUrl } from "../utils/auth";
+import { api } from "../utils/apiClient";
 import {
   FiMail,
   FiCalendar,
@@ -45,8 +46,7 @@ const PublicProfile = () => {
 
   const loadPublicProfile = useCallback(async () => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/public/${slug}`);
-      const data = await response.json();
+      const data = await api.get(`/api/public/${slug}`);
 
       if (data.success) {
         setProfileData(data.data);

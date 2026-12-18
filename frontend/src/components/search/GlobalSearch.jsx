@@ -8,7 +8,8 @@
 // three-query endpoint and out-of-order responses repaint the list randomly.
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { getBackendUrl, getAuthHeaders, getUploadUrl, orgPath, postPath, personPath } from "../../utils/auth";
+import { getUploadUrl, orgPath, postPath, personPath } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiSearch, FiX, FiFileText, FiArrowRight, FiCornerDownLeft,
 } from "react-icons/fi";
@@ -127,12 +128,10 @@ export default function GlobalSearch({ placeholder = "Search people, companies, 
     const controller = new AbortController();
     abortRef.current = controller;
     setLoading(true);
-    fetch(`${getBackendUrl()}/api/search?q=${encodeURIComponent(value.trim())}&limit=6`, {
-      credentials: "include",
-      headers: getAuthHeaders(),
-      signal: controller.signal,
-    })
-      .then((r) => (r.ok ? r.json() : null))
+    api
+      .get(`/api/search?q=${encodeURIComponent(value.trim())}&limit=6`, {
+        signal: controller.signal,
+      })
       .then((json) => {
         if (controller.signal.aborted) return;
         setData(json);

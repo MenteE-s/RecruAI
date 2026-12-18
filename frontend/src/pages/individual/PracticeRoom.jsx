@@ -4,7 +4,7 @@ import DashboardLayout from "../../components/layout/DashboardLayout";
 import IndividualNavbar from "../../components/layout/IndividualNavbar";
 import Card from "../../components/ui/Card";
 import TextInterview from "../../components/interviews/TextInterview";
-import { getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 
 export default function PracticeRoom() {
   const { sessionId } = useParams();
@@ -14,35 +14,29 @@ export default function PracticeRoom() {
   const [isTyping, setIsTyping] = useState(false);
   const [error, setError] = useState("");
 
-  const conversationUrl = `${getBackendUrl()}/api/interviews/${sessionId}/conversation`;
-  const chatUrl = `${getBackendUrl()}/api/interviews/${sessionId}/chat`;
+  const conversationUrl = `/api/interviews/${sessionId}/conversation`;
+  const chatUrl = `/api/interviews/${sessionId}/chat`;
 
   const load = useCallback(async () => {
     setError("");
     try {
-      const [interviewRes, conversationRes] = await Promise.all([
-        fetch(`${getBackendUrl()}/api/interviews/${sessionId}`, {
-          headers: { ...getAuthHeaders() },
-        }),
-        fetch(conversationUrl, {
-          headers: { ...getAuthHeaders() },
-        }),
+      const [interview, conversation] = await Promise.all([
+        api.get(`/api/interviews/${sessionId}`).catch(() => null),
+        api.get(conversationUrl).catch(() => null),
       ]);
 
-      if (interviewRes.ok) {
-        const data = await interviewRes.json();
-        setSession(data.interview || data);
+      if (interview) {
+        setSession(interview.interview || interview);
       } else {
         setError("Could not load the interview session.");
       }
 
-      if (conversationRes.ok) {
-        const data = await conversationRes.json();
-        setMessages(Array.isArray(data.conversation) ? data.conversation : []);
-      } else {
-        // Conversation may be empty for a brand-new session; that is not fatal.
-        setMessages([]);
-      }
+      // Conversation may be empty for a brand-new session; that is not fatal.
+      setMessages(
+        conversation && Array.isArray(conversation.conversation)
+          ? conversation.conversation
+          : []
+      );
     } catch (err) {
       setError(err.message || "Could not load the practice session.");
     }
@@ -61,32 +55,11 @@ export default function PracticeRoom() {
       setError("");
 
       try {
-        const res = await fetch(chatUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...getAuthHeaders(),
-          },
-          body: JSON.stringify({ message: userMessage }),
-        });
-
-        if (!res.ok) {
-          let detail = "The interviewer could not respond right now.";
-          try {
-            const data = await res.json();
-            detail = data.message || data.error || detail;
-          } catch {
-            // ignore non-JSON error bodies
-          }
-          throw new Error(detail);
-        }
-
-        const data = await res.json();
+        const data = await api.post(chatUrl, { message: userMessage });
 
         // Refresh from the authoritative transcript so both sides stay in sync.
-        const convRes = await fetch(conversationUrl);
-        if (convRes.ok) {
-          const convData = await convRes.json();
+        const convData = await api.get(conversationUrl).catch(() => null);
+        if (convData) {
           setMessages(Array.isArray(convData.conversation) ? convData.conversation : []);
         } else {
           setMessages((prev) => [

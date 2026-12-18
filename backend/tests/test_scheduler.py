@@ -7,6 +7,8 @@ cross-process on PostgreSQL.
 
 from datetime import datetime, timedelta
 
+import pytest
+
 from backend.constants import TRIAL_PERIOD_DAYS
 from backend.extensions import db
 from backend.models import Interview, Organization, SchedulerRun, User
@@ -53,6 +55,7 @@ def test_trial_expiry_uses_the_single_30_day_window(
     assert db.session.get(Organization, old_org.id).subscription_status == "expired"
 
 
+@pytest.mark.committed_db
 def test_expired_interviews_complete_only_after_their_duration(
     make_user
 ):
@@ -84,6 +87,7 @@ def test_expired_interviews_complete_only_after_their_duration(
     assert update_expired_interviews(limit=10) == 0
 
 
+@pytest.mark.committed_db
 def test_retention_cleanup_deletes_only_old_consumed_or_expired_otps(
     app, make_user
 ):
@@ -126,6 +130,29 @@ def test_retention_cleanup_deletes_only_old_consumed_or_expired_otps(
     assert remaining == {"h3"}
 
 
+@pytest.mark.committed_db
+def test_retention_cleanup_purges_old_profile_analytics(app, make_user):
+    from backend.models import ProfileAnalytics, ShareableProfile
+
+    user = make_user(email="analytics-retention@example.com")
+    profile = ShareableProfile(
+        user_id=user.id, slug="analytics-retention", is_public=True
+    )
+    db.session.add(profile)
+    db.session.flush()
+    now = datetime.utcnow()
+    db.session.add_all([
+        ProfileAnalytics(profile_id=profile.id, viewed_at=now - timedelta(days=91)),
+        ProfileAnalytics(profile_id=profile.id, viewed_at=now),
+    ])
+    db.session.commit()
+
+    result = run_job(app, "retention_cleanup")
+
+    assert result["status"] == "success"
+    assert ProfileAnalytics.query.count() == 1
+
+
 def test_run_job_records_success_error_and_rows(app):
     success = run_job(
         app,
@@ -156,6 +183,7 @@ def test_advisory_lock_prevents_a_second_worker_from_running_the_same_job():
             assert second is False
 
 
+@pytest.mark.committed_db
 def test_scheduler_health_is_stale_when_any_job_misses_its_window(app):
     now = datetime.utcnow()
     for job_name in JOB_DEFINITIONS:

@@ -1,9 +1,32 @@
-from flask import request, jsonify
+from flask import current_app, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity, verify_jwt_in_request
 from sqlalchemy import desc
 from . import api_bp
 from ..extensions import db
 from ..models.system_issue import SystemIssue
+
+
+@api_bp.route('/client-errors', methods=['POST'])
+def report_client_error():
+    """Log a frontend crash. Fire-and-forget: always 204, never echoes input.
+
+    Unauthenticated on purpose (the sign-in page can crash too). The payload is
+    size-capped and only logged, never stored, so there is nothing to read back.
+    """
+    data = request.get_json(silent=True)
+    if isinstance(data, dict):
+        def _clip(value, limit):
+            return str(value or '')[:limit]
+
+        current_app.logger.error(
+            "client_error path=%s message=%s stack=%s component_stack=%s user_agent=%s",
+            _clip(data.get('path'), 300),
+            _clip(data.get('message'), 500),
+            _clip(data.get('stack'), 4000),
+            _clip(data.get('componentStack'), 2000),
+            _clip(request.headers.get('User-Agent'), 255),
+        )
+    return '', 204
 
 
 def _me_id():

@@ -170,6 +170,11 @@ def create_app(config_object: object | None = None):
 
 	@jwt.token_in_blocklist_loader
 	def check_if_token_revoked(jwt_header, jwt_payload):
+		# MFA challenge tokens are not access tokens. Only
+		# /api/auth/mfa/verify may use them, and it decodes them itself.
+		if jwt_payload.get("mfa_challenge"):
+			return True
+
 		# 1) Explicit JTI blocklist (logout / current-token revocation).
 		# Logged-out tokens are revoked in Redis. Fail-closed when Redis is
 		# expected (REDIS_ENABLED) so logout cannot be bypassed by killing Redis;
@@ -425,12 +430,27 @@ def create_app(config_object: object | None = None):
 			app.view_functions[endpoint] = limiter.limit(spec)(fn)
 
 		_limit("api.login", "10 per minute")
+		_limit("api.verify_mfa_login", "10 per minute")
+		_limit("api.setup_mfa", "10 per minute")
+		_limit("api.enable_mfa", "10 per minute")
+		_limit("api.disable_mfa", "5 per minute")
+		_limit("api.mfa_status", "30 per minute")
+		_limit("api.list_sessions", "60 per minute")
+		_limit("api.revoke_session", "30 per minute")
 		_limit("api.register", "5 per minute")
 		_limit("api.google_login", "10 per minute")
 		_limit("api.link_google_identity", "10 per minute")
 		_limit("api.unlink_google_identity", "10 per minute")
 		_limit("api.refresh_session", "60 per minute")
 		_limit("api.logout", "30 per minute")
+		_limit("api.cancel_application", "30 per minute")
+		# Public list/search surfaces: a burst scraper gets 429 instead of the
+		# whole job board (J3).
+		_limit("api.list_posts", "120 per minute")
+		_limit("api.get_post_by_slug", "120 per minute")
+		_limit("api.list_posts_for_org", "120 per minute")
+		_limit("api.list_users", "60 per minute")
+		_limit("api.report_client_error", "20 per minute")
 		_limit("api.get_me", "100 per minute")
 		# Privacy endpoints re-authenticate and touch many rows; keep them rare.
 		_limit("api.export_my_data", "5 per hour")
@@ -439,6 +459,7 @@ def create_app(config_object: object | None = None):
 		_limit("api.health_scheduler", "60 per minute")
 		# Unauthenticated public-profile views write an analytics row per hit
 		_limit("api.get_public_profile", "60 per minute")
+		_limit("api.get_public_profile_by_slug", "60 per minute")
 		# OTP: tight caps stop email bombing and code guessing
 		_limit("api.request_email_otp", "5 per minute")
 		_limit("api.verify_email_otp", "10 per minute")
@@ -776,6 +797,7 @@ def purge_account_command(identifier, force):
 	Without --force this only purges an account whose grace period has elapsed.
 	--force is the documented support path for an immediate, audited deletion.
 	"""
+	from sqlalchemy import func
 	from .models import User
 	from .utils.account_deletion import purge_account, purge_account_now
 
@@ -785,7 +807,11 @@ def purge_account_command(identifier, force):
 	except (TypeError, ValueError):
 		pass
 	if user is None:
-		user = User.query.filter(User.email.ilike(identifier)).first()
+		# Exact (case-insensitive) email only. A wildcard here would let a typo
+		# like "sania_@example.com" match and purge a different account.
+		user = User.query.filter(
+			func.lower(User.email) == identifier.strip().lower()
+		).first()
 	if user is None:
 		raise click.ClickException("account not found")
 

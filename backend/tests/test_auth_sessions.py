@@ -151,6 +151,116 @@ def test_password_change_revokes_access_and_refresh_tokens(app, client, make_use
     assert _login(client, user.email, "TestPass123").status_code == 401
 
 
+def test_a_family_has_exactly_one_live_token_after_rotations(client, make_user):
+    user = make_user(email="one-live@example.com")
+    assert _login(client, user.email).status_code == 200
+
+    for _ in range(3):
+        assert client.post("/api/auth/refresh").status_code == 200
+
+    family = RefreshToken.query.filter_by(user_id=user.id).first().family_id
+    live = RefreshToken.query.filter_by(
+        family_id=family, used_at=None, revoked_at=None
+    ).count()
+    assert live == 1
+    # Old tokens stay in the family as history (for reuse detection).
+    assert RefreshToken.query.filter_by(family_id=family).count() == 4
+
+
+def test_reuse_inside_the_grace_window_does_not_revoke_the_family(
+    app, client, make_user
+):
+    user = make_user(email="grace@example.com")
+    assert _login(client, user.email).status_code == 200
+    first = _refresh_cookie(client)
+
+    # Rotate, then present the previous token immediately (two tabs / retry).
+    assert client.post("/api/auth/refresh").status_code == 200
+    replay = _client_with_refresh_cookie(app, first).post("/api/auth/refresh")
+
+    assert replay.status_code == 200
+    # The family survived: the newest token still works.
+    newest = _refresh_cookie(client)
+    assert (
+        _client_with_refresh_cookie(app, newest).post("/api/auth/refresh").status_code
+        == 200
+    )
+
+
+def _login_in_new_client(app, email):
+    client = app.test_client()
+    login = _login(client, email)
+    assert login.status_code == 200
+    return client, login.get_json()["access_token"]
+
+
+def _bearer(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_session_list_shows_each_login_and_marks_the_current_one(app, make_user):
+    user = make_user(email="sessions@example.com")
+    client_a, token_a = _login_in_new_client(app, user.email)
+    _client_b, _token_b = _login_in_new_client(app, user.email)
+
+    response = client_a.get("/api/auth/sessions", headers=_bearer(token_a))
+
+    assert response.status_code == 200
+    sessions = response.get_json()["sessions"]
+    assert len(sessions) == 2
+    assert sum(1 for session in sessions if session["current"]) == 1
+    assert all(session["id"] for session in sessions)
+    # Never expose the stored token material.
+    assert all("token_hash" not in session for session in sessions)
+
+
+def test_revoking_another_session_kills_its_refresh(app, make_user):
+    user = make_user(email="revoke-other@example.com")
+    client_a, token_a = _login_in_new_client(app, user.email)
+    client_b, _token_b = _login_in_new_client(app, user.email)
+    raw_b = _refresh_cookie(client_b)
+
+    sessions = client_a.get("/api/auth/sessions", headers=_bearer(token_a)).get_json()["sessions"]
+    target = next(session for session in sessions if not session["current"])
+
+    response = client_a.delete(
+        f"/api/auth/sessions/{target['id']}", headers=_bearer(token_a)
+    )
+
+    assert response.status_code == 200
+    replay = _client_with_refresh_cookie(app, raw_b).post("/api/auth/refresh")
+    assert replay.status_code == 401
+
+
+def test_cannot_revoke_another_users_session(app, make_user):
+    owner = make_user(email="session-owner@example.com")
+    attacker = make_user(email="session-attacker@example.com")
+    _client_owner, _token_owner = _login_in_new_client(app, owner.email)
+    family = RefreshToken.query.filter_by(user_id=owner.id).first().family_id
+
+    client_attacker, token_attacker = _login_in_new_client(app, attacker.email)
+    response = client_attacker.delete(
+        f"/api/auth/sessions/{family}", headers=_bearer(token_attacker)
+    )
+
+    assert response.status_code == 404
+    assert RefreshToken.query.filter_by(family_id=family, revoked_at=None).count() > 0
+
+
+def test_revoking_the_current_session_clears_the_cookie(app, make_user):
+    user = make_user(email="revoke-current@example.com")
+    client, token = _login_in_new_client(app, user.email)
+    sessions = client.get("/api/auth/sessions", headers=_bearer(token)).get_json()["sessions"]
+    current = next(session for session in sessions if session["current"])
+
+    response = client.delete(
+        f"/api/auth/sessions/{current['id']}", headers=_bearer(token)
+    )
+
+    assert response.status_code == 200
+    assert "refresh_token=;" in response.headers.get("Set-Cookie", "")
+
+
 def test_failed_logins_lock_the_account(client, make_user):
     user = make_user(email="lock@example.com")
 

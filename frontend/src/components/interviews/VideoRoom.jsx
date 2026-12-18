@@ -9,7 +9,7 @@ import {
   DisconnectButton,
 } from "@livekit/components-react";
 import { Track } from "livekit-client";
-import { getBackendUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import {
   FiMic,
   FiMicOff,
@@ -31,8 +31,8 @@ function RecordingBadge({ interviewId }) {
     let t;
     const poll = async () => {
       try {
-        const r = await fetch(`${getBackendUrl()}/api/interviews/${interviewId}/recording/status`, { credentials: "include" });
-        if (r.ok) { const d = await r.json(); setRecording(!!d.recording); }
+        const d = await api.get(`/api/interviews/${interviewId}/recording/status`);
+        setRecording(!!d.recording);
       } catch {}
     };
     poll();
@@ -186,8 +186,8 @@ function RightPanel({ interviewId }) {
 
   const loadMessages = useCallback(async () => {
     try {
-      const r = await fetch(`${getBackendUrl()}/api/interviews/${interviewId}/conversation`, { credentials: "include" });
-      if (r.ok) { const d = await r.json(); setMessages(d.conversation || []); }
+      const d = await api.get(`/api/interviews/${interviewId}/conversation`);
+      setMessages(d.conversation || []);
     } catch {}
   }, [interviewId]);
 
@@ -211,11 +211,8 @@ function RightPanel({ interviewId }) {
     setInput("");
     setSending(true);
     try {
-      await fetch(`${getBackendUrl()}/api/interviews/${interviewId}/messages`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: text }),
+      await api.post(`/api/interviews/${interviewId}/messages`, {
+        content: text,
       });
       await loadMessages();
     } catch {}
@@ -350,7 +347,7 @@ function VideoRoomInner({ interviewId, interview, onLeave }) {
 
   const handleLeave = useCallback(async () => {
     try {
-      await fetch(`${getBackendUrl()}/api/interviews/${interviewId}/recording/stop`, { method: "POST", credentials: "include" });
+      await api.post(`/api/interviews/${interviewId}/recording/stop`);
     } catch {}
     if (room) room.disconnect();
     if (onLeave) onLeave();
@@ -359,7 +356,7 @@ function VideoRoomInner({ interviewId, interview, onLeave }) {
   useEffect(() => {
     if (!room) return;
     const onDisconnected = () => {
-      fetch(`${getBackendUrl()}/api/interviews/${interviewId}/recording/stop`, { method: "POST", credentials: "include" }).catch(() => {});
+      api.post(`/api/interviews/${interviewId}/recording/stop`).catch(() => {});
       if (onLeave) onLeave();
     };
     room.on("disconnected", onDisconnected);
@@ -417,15 +414,7 @@ export default function VideoRoom({ interviewId, interview, onLeave }) {
     setLoadingToken(true);
     setError(null);
     try {
-      const r = await fetch(`${getBackendUrl()}/api/interviews/${interviewId}/video-token`, {
-        method: "POST",
-        credentials: "include",
-      });
-      if (!r.ok) {
-        const d = await r.json().catch(() => ({}));
-        throw new Error(d.error || `Failed to get video token (${r.status})`);
-      }
-      const d = await r.json();
+      const d = await api.post(`/api/interviews/${interviewId}/video-token`);
       setToken(d.token);
       setUrl(d.url);
     } catch (e) {

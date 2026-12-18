@@ -1,12 +1,15 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getBackendUrl, getAuthHeaders, getCurrentUser, clearLocalAuth } from "../../utils/auth";
+import { getCurrentUser, clearLocalAuth } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import TimezoneSelector from "../../components/ui/TimezoneSelector";
 import PaymentMethods from "../../components/ui/PaymentMethods";
 import { BILLING_BETA_MESSAGE, BILLING_ENABLED } from "../../utils/billing";
 import OtpVerify from "../../components/auth/OtpVerify";
 import ConnectedAccounts from "../../components/auth/ConnectedAccounts";
+import MfaSettings from "../../components/auth/MfaSettings";
+import ActiveSessions from "../../components/auth/ActiveSessions";
 import { useToast } from "../../components/ui/ToastContext";
 import {
   FiUser,
@@ -85,22 +88,17 @@ function ProfileSlugRow({ slug, onSaved }) {
     setMsg(null);
     setSaving(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/auth/me/profile-slug`, {
-        method: "PUT",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify({ slug: value.trim().toLowerCase() }),
+      const data = await api.put("/api/auth/me/profile-slug", {
+        slug: value.trim().toLowerCase(),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMsg({ type: "error", text: data.error || "Could not update." });
-        return;
-      }
       onSaved?.(data.slug);
       setValue(data.slug);
       setMsg({ type: "success", text: "Saved. Your old link still works via redirect." });
-    } catch {
-      setMsg({ type: "error", text: "Network error. Please try again." });
+    } catch (err) {
+      setMsg({
+        type: "error",
+        text: err.status === 0 ? "Network error. Please try again." : err.message || "Could not update.",
+      });
     } finally {
       setSaving(false);
     }
@@ -110,21 +108,15 @@ function ProfileSlugRow({ slug, onSaved }) {
     setMsg(null);
     setSaving(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/auth/me/profile-slug/random`, {
-        method: "POST",
-        credentials: "include",
-        headers: getAuthHeaders(),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMsg({ type: "error", text: data.error || "Could not generate." });
-        return;
-      }
+      const data = await api.post("/api/auth/me/profile-slug/random");
       onSaved?.(data.slug);
       setValue(data.slug);
       setMsg({ type: "success", text: "New name generated." });
-    } catch {
-      setMsg({ type: "error", text: "Network error. Please try again." });
+    } catch (err) {
+      setMsg({
+        type: "error",
+        text: err.status === 0 ? "Network error. Please try again." : err.message || "Could not generate.",
+      });
     } finally {
       setSaving(false);
     }
@@ -275,13 +267,7 @@ export default function Settings() {
     setDiscoverable(next); // optimistic
     setSavingDiscoverable(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/auth/me`, {
-        method: "PUT",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify({ is_discoverable: next }),
-      });
-      if (!res.ok) throw new Error();
+      await api.put("/api/auth/me", { is_discoverable: next });
       showToast({
         message: next ? "You're findable in search again" : "You've been hidden from search",
         type: "success",
@@ -301,12 +287,8 @@ export default function Settings() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`${getBackendUrl()}/api/users/me/deletion`, {
-          credentials: "include",
-          headers: getAuthHeaders(),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!cancelled && res.ok && data.scheduled) setDeletionInfo(data);
+        const data = await api.get("/api/users/me/deletion");
+        if (!cancelled && data.scheduled) setDeletionInfo(data);
       } catch {
         // The status endpoint is advisory; the form still works if it fails.
       }
@@ -319,11 +301,11 @@ export default function Settings() {
     setExportMsg(null);
     setExporting(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/users/me/export`, {
+      // raw: the response is a file download, not JSON.
+      const res = await api.request("/api/users/me/export", {
         method: "POST",
-        credentials: "include",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ password: exportPassword }),
+        body: { password: exportPassword },
+        raw: true,
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -364,20 +346,20 @@ export default function Settings() {
     }
     setDeleting(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/users/me`, {
-        method: "DELETE",
-        credentials: "include",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ password: deletePassword, reason: deleteReason }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const orgNames = Array.isArray(data.organizations)
-          ? ` (${data.organizations.map((o) => o.name).join(", ")})`
+      let data;
+      try {
+        data = await api.request("/api/users/me", {
+          method: "DELETE",
+          body: { password: deletePassword, reason: deleteReason },
+        });
+      } catch (err) {
+        if (err.status === 0) throw err;
+        const orgNames = Array.isArray(err.payload?.organizations)
+          ? ` (${err.payload.organizations.map((o) => o.name).join(", ")})`
           : "";
         setDeleteMsg({
           type: "error",
-          text: `${data.error || "Could not schedule deletion."}${orgNames}`,
+          text: `${err.message || "Could not schedule deletion."}${orgNames}`,
         });
         return;
       }
@@ -410,18 +392,14 @@ export default function Settings() {
     setPagesLoading(true);
     setPageError(null);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/organizations/mine`, {
-        credentials: "include",
-        headers: getAuthHeaders(),
-      });
-      const data = await res.json().catch(() => ([]));
-      if (!res.ok) {
-        setPageError(data?.error || "Could not load your company pages.");
-        return;
-      }
+      const data = await api.get("/api/organizations/mine");
       setMyPages(Array.isArray(data) ? data : []);
-    } catch {
-      setPageError("Network error. Please try again.");
+    } catch (err) {
+      setPageError(
+        err.status === 0
+          ? "Network error. Please try again."
+          : err.message || "Could not load your company pages."
+      );
     } finally {
       setPagesLoading(false);
     }
@@ -444,19 +422,16 @@ export default function Settings() {
     setEmailMsg(null);
     try {
       // 1) Save name/phone/location (email is handled separately below).
-      const response = await fetch(`${getBackendUrl()}/api/auth/me`, {
-        method: "PUT",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
-        credentials: "include",
-        body: JSON.stringify({
+      let result;
+      try {
+        result = await api.put("/api/auth/me", {
           name: emailForm.name.trim(),
           phone: emailForm.phone.trim(),
           location: emailForm.location.trim(),
-        }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        setEmailMsg({ type: "error", text: result.error || "Failed to update." });
+        });
+      } catch (err) {
+        if (err.status === 0) throw err;
+        setEmailMsg({ type: "error", text: err.message || "Failed to update." });
         return;
       }
       setUserData(result.user);
@@ -466,15 +441,13 @@ export default function Settings() {
       // 2) Email change needs proof of the NEW address first: send it a code.
       const newEmail = emailForm.email.trim();
       if (newEmail && newEmail !== result.user.email) {
-        const otpRes = await fetch(`${getBackendUrl()}/api/auth/email/change-request`, {
-          method: "POST",
-          headers: getAuthHeaders({ "Content-Type": "application/json" }),
-          credentials: "include",
-          body: JSON.stringify({ new_email: newEmail }),
-        });
-        const otpResult = await otpRes.json().catch(() => ({}));
-        if (!otpRes.ok) {
-          setEmailMsg({ type: "error", text: otpResult.error || "Could not send a verification code to the new address." });
+        try {
+          await api.post("/api/auth/email/change-request", { new_email: newEmail });
+        } catch (err) {
+          setEmailMsg({
+            type: "error",
+            text: err.message || "Could not send a verification code to the new address.",
+          });
           return;
         }
         setPendingEmail(newEmail);
@@ -902,6 +875,8 @@ export default function Settings() {
 
             {active === "security" && (
               <div className="divide-y divide-gray-100">
+                <MfaSettings />
+                <ActiveSessions />
                 <ConnectedAccounts />
 
                 <div className="py-3">

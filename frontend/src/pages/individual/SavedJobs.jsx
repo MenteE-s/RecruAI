@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
-import { getBackendUrl, getAuthHeaders, getCurrentUserId, postPath } from "../../utils/auth";
+import { getCurrentUserId, postPath } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import { formatDate } from "../../utils/timezone";
 import {
   FiBookmark,
@@ -32,13 +33,7 @@ export default function SavedJobs() {
     try {
       const userId = await getCurrentUserId();
       if (!userId) { setLoading(false); return; }
-      const response = await fetch(`${getBackendUrl()}/api/saved-jobs/user/${userId}`, {
-        headers: getAuthHeaders(),
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setSavedJobs(data);
-      }
+      setSavedJobs(await api.get(`/api/saved-jobs/user/${userId}`));
     } catch (error) {
       console.error("Error fetching saved jobs:", error);
     } finally {
@@ -50,14 +45,9 @@ export default function SavedJobs() {
     try {
       const userId = await getCurrentUserId();
       if (!userId) return;
-      const response = await fetch(`${getBackendUrl()}/api/applications/user/${userId}`, {
-        headers: getAuthHeaders(),
-      });
-      if (response.ok) {
-        const data = await response.json();
-        const applications = data.data || data;
-        setAppliedJobs(new Set(applications.map((app) => app.post_id)));
-      }
+      const data = await api.get(`/api/applications/user/${userId}`);
+      const applications = data.data || data;
+      setAppliedJobs(new Set(applications.map((app) => app.post_id)));
     } catch (error) {
       console.error("Error fetching applied jobs:", error);
     }
@@ -65,12 +55,8 @@ export default function SavedJobs() {
 
   const handleUnsaveJob = async (savedId) => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/saved-jobs/${savedId}`, {
-        method: "DELETE",
-        headers: getAuthHeaders(),
-        credentials: "include",
-      });
-      if (response.ok) setSavedJobs((prev) => prev.filter((job) => job.id !== savedId));
+      await api.del(`/api/saved-jobs/${savedId}`);
+      setSavedJobs((prev) => prev.filter((job) => job.id !== savedId));
     } catch (error) {
       console.error("Error unsaving job:", error);
     }
@@ -78,13 +64,12 @@ export default function SavedJobs() {
 
   const handleApplyJob = async (postId) => {
     try {
-      const response = await fetch(`${getBackendUrl()}/api/applications`, {
-        method: "POST",
-        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ post_id: postId, cover_letter: "", resume_url: "" }),
+      await api.post("/api/applications", {
+        post_id: postId,
+        cover_letter: "",
+        resume_url: "",
       });
-      if (response.ok) setAppliedJobs((prev) => new Set([...prev, postId]));
+      setAppliedJobs((prev) => new Set([...prev, postId]));
     } catch (error) {
       console.error("Error applying to job:", error);
     }

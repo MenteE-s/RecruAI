@@ -1,48 +1,31 @@
-import { getBackendUrl, getAuthHeaders } from "./auth";
+import { api } from "./apiClient";
 
 export async function getFollows() {
-  const res = await fetch(`${getBackendUrl()}/api/company-follows`, {
-    credentials: "include",
-    headers: getAuthHeaders(),
-  });
-  if (!res.ok) return [];
-  const data = await res.json();
-  return Array.isArray(data) ? data : [];
+  try {
+    const data = await api.get("/api/company-follows");
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function followOrg(organizationId) {
-  const res = await fetch(`${getBackendUrl()}/api/company-follows`, {
-    method: "POST",
-    headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify({ organization_id: organizationId }),
+  return api.post("/api/company-follows", {
+    organization_id: organizationId,
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to follow");
-  }
-  return res.json();
 }
 
 export async function unfollowOrg(organizationId) {
-  const res = await fetch(`${getBackendUrl()}/api/company-follows/${organizationId}`, {
-    method: "DELETE",
-    credentials: "include",
-    headers: getAuthHeaders(),
-  });
-  if (!res.ok) throw new Error("Failed to unfollow");
+  await api.del(`/api/company-follows/${organizationId}`);
   return true;
 }
 
 export async function checkFollow(organizationId) {
   if (!organizationId) return false;
   try {
-    const res = await fetch(
-      `${getBackendUrl()}/api/company-follows/check?organization_id=${organizationId}`,
-      { credentials: "include", headers: getAuthHeaders() }
+    const data = await api.get(
+      `/api/company-follows/check?organization_id=${organizationId}`
     );
-    if (!res.ok) return false;
-    const data = await res.json();
     return !!data.following;
   } catch {
     return false;

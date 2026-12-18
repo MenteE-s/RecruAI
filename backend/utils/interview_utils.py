@@ -306,14 +306,25 @@ def update_interview_decision(interview_id, decision, feedback=None, rating=None
             print(f"Application for user {interview.user_id}, post {interview.post_id}: {'found' if application else 'not found'}")
             
             if not application:
-                # Create application if it doesn't exist
+                # Create application if it doesn't exist. The (user, post)
+                # unique constraint can still fire if another path created it
+                # between the query above and this insert.
+                from sqlalchemy.exc import IntegrityError
+
                 application = Application(
                     user_id=interview.user_id,
                     post_id=interview.post_id,
                     pipeline_stage='applied'
                 )
                 db.session.add(application)
-                db.session.commit()
+                try:
+                    db.session.commit()
+                except IntegrityError:
+                    db.session.rollback()
+                    application = Application.query.filter_by(
+                        user_id=interview.user_id,
+                        post_id=interview.post_id
+                    ).first()
             
             if application:
                 application.pipeline_stage = 'hired'

@@ -224,6 +224,9 @@ PROJECTS = [
 
 
 def main():
+    from backend.utils.seed_guard import refuse_in_production
+
+    refuse_in_production()
     app = create_app()
     with app.app_context():
         created, skipped = 0, 0

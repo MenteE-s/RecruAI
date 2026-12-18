@@ -3,7 +3,8 @@ import { useParams, useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import IndividualNavbar from "../../components/layout/IndividualNavbar";
 import Card from "../../components/ui/Card";
-import { getBackendUrl, getAuthHeaders } from "../../utils/auth";
+import { getBackendUrl } from "../../utils/auth";
+import { api } from "../../utils/apiClient";
 import DualTime from "../../components/ui/DualTime";
 
 export default function InterviewDetail() {
@@ -37,37 +38,18 @@ export default function InterviewDetail() {
     }
     const fetchInterview = async () => {
       try {
-        const response = await fetch(
-          `${getBackendUrl()}/api/interviews/${interviewId}`,
-          {
-            headers: getAuthHeaders(),
-            credentials: "include",
-          }
-        );
-
-        if (response.status === 404) {
-          throw new Error("Interview not found. It may have been deleted.");
-        }
-        if (response.status === 403) {
-          throw new Error("You don't have access to this interview.");
-        }
-        if (response.status === 401) {
-          throw new Error("Please log in to view this interview.");
-        }
-        if (!response.ok) {
-          throw new Error("Failed to fetch interview details");
-        }
-
-        const data = await response.json();
-        setInterview(data);
+        setInterview(await api.get(`/api/interviews/${interviewId}`));
       } catch (err) {
-        console.error("Error fetching interview:", err);
-        // Browser network failures surface as TypeError "Failed to fetch" —
-        // translate to something actionable with a retry path.
-        if (err instanceof TypeError && /fetch/i.test(err.message)) {
+        if (err.status === 404) {
+          setError("Interview not found. It may have been deleted.");
+        } else if (err.status === 403) {
+          setError("You don't have access to this interview.");
+        } else if (err.status === 401) {
+          setError("Please log in to view this interview.");
+        } else if (err.status === 0) {
           setError("Network error. Couldn't reach the server. Check your connection and try again.");
         } else {
-          setError(err.message);
+          setError(err.message || "Failed to fetch interview details");
         }
       } finally {
         setLoading(false);
@@ -81,24 +63,10 @@ export default function InterviewDetail() {
     try {
       setAnalysisLoading(true);
       setAnalysisError(null);
-      const res = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}/analysis`,
-        {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        }
-      );
-
-      if (!res.ok) {
-        setAnalysis(null);
-        return;
-      }
-
-      const data = await res.json();
-      setAnalysis(data);
+      setAnalysis(await api.get(`/api/interviews/${interviewId}/analysis`));
     } catch (e) {
       setAnalysis(null);
-      setAnalysisError("Failed to load analysis.");
+      if (e.status === 0) setAnalysisError("Failed to load analysis.");
     } finally {
       setAnalysisLoading(false);
     }
@@ -108,24 +76,9 @@ export default function InterviewDetail() {
     try {
       setAnalysisGenerating(true);
       setAnalysisError(null);
-      const res = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}/analyze?force=true`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...getAuthHeaders(),
-          },
-          credentials: "include",
-        }
+      const result = await api.post(
+        `/api/interviews/${interviewId}/analyze?force=true`
       );
-
-      if (!res.ok) {
-        setAnalysisError("Failed to generate analysis.");
-        return;
-      }
-
-      const result = await res.json();
       setAnalysis(result?.analysis || null);
     } catch (e) {
       setAnalysisError("Failed to generate analysis.");
@@ -137,16 +90,8 @@ export default function InterviewDetail() {
   useEffect(() => {
     const fetchMe = async () => {
       try {
-        const res = await fetch(`${getBackendUrl()}/api/auth/me`, {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setCurrentUser(data?.user || null);
-        } else {
-          setCurrentUser(null);
-        }
+        const data = await api.get("/api/auth/me");
+        setCurrentUser(data?.user || null);
       } catch (e) {
         setCurrentUser(null);
       }
@@ -167,21 +112,7 @@ export default function InterviewDetail() {
     try {
       setChatLoading(true);
       setChatError(null);
-      const res = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}/conversation`,
-        {
-          headers: getAuthHeaders(),
-          credentials: "include",
-        }
-      );
-
-      if (!res.ok) {
-        setChatError("Failed to load chat.");
-        setChatMessages([]);
-        return;
-      }
-
-      const data = await res.json();
+      const data = await api.get(`/api/interviews/${interviewId}/conversation`);
       setChatMessages(data?.conversation || []);
     } catch (e) {
       setChatError("Failed to load chat.");
@@ -209,24 +140,7 @@ export default function InterviewDetail() {
     setChatError(null);
 
     try {
-      const res = await fetch(
-        `${getBackendUrl()}/api/interviews/${interviewId}/chat`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...getAuthHeaders(),
-          },
-          credentials: "include",
-          body: JSON.stringify({ message }),
-        }
-      );
-
-      if (!res.ok) {
-        setChatError("Unable to send message.");
-        return;
-      }
-
+      await api.post(`/api/interviews/${interviewId}/chat`, { message });
       setChatInput("");
       await loadConversation();
     } catch (e) {

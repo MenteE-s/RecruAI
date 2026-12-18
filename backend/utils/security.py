@@ -1,7 +1,10 @@
 """
 Security utilities for RecruAI backend
 """
+import ipaddress
 import re
+from urllib.parse import urlparse
+
 import bcrypt
 from datetime import datetime, timedelta
 from flask import current_app
@@ -104,6 +107,45 @@ def escape_like(term: str) -> str:
         .replace("%", "\\%")
         .replace("_", "\\_")
     )
+
+
+def sanitize_url(value: str, max_length: int = 500):
+    """Return a safe http(s) URL, or None.
+
+    A bare domain ("example.com") is upgraded to https. Any other scheme
+    (javascript:, data:, file:, ...) is rejected instead of being stored and
+    later rendered as a link. FR-05.
+    """
+    if not value or not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    if "://" not in raw:
+        if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", raw):
+            return None  # javascript:, data:, mailto:, ...
+        raw = f"https://{raw}"
+    parsed = urlparse(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return None
+    return raw[:max_length]
+
+
+def anonymize_ip(ip_address: str):
+    """Truncate a visitor IP before storing it: IPv4 to /24, IPv6 to /48.
+
+    Analytics only needs a coarse "which network", so the exact address is
+    never worth keeping. Returns None for missing or unparseable input.
+    """
+    if not ip_address:
+        return None
+    try:
+        parsed = ipaddress.ip_address(str(ip_address).strip())
+    except ValueError:
+        return None
+    prefix = 24 if parsed.version == 4 else 48
+    network = ipaddress.ip_network(f"{parsed}/{prefix}", strict=False)
+    return str(network.network_address)
 
 
 def get_allowed_origins() -> set:

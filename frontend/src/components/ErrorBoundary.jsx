@@ -1,5 +1,6 @@
 import React from "react";
 import { FiAlertTriangle } from "react-icons/fi";
+import { getBackendUrl } from "../utils/auth";
 
 /**
  * Catches render/lifecycle errors in the routed tree so a broken page shows a
@@ -13,9 +14,34 @@ export default class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, info) {
-    // Console is the only sink in the SPA today; an error reporter can hook
-    // here without touching every page.
     console.error("Unhandled UI error:", error, info?.componentStack);
+    // Report to the backend, which logs it (and mirrors to Sentry when
+    // configured). Never let reporting break the fallback UI.
+    try {
+      const payload = JSON.stringify({
+        message: String(error?.message || error).slice(0, 500),
+        stack: String(error?.stack || "").slice(0, 4000),
+        componentStack: String(info?.componentStack || "").slice(0, 2000),
+        path:
+          typeof window !== "undefined" ? window.location.pathname : "",
+      });
+      const url = `${getBackendUrl()}/api/client-errors`;
+      if (typeof navigator !== "undefined" && navigator.sendBeacon) {
+        navigator.sendBeacon(
+          url,
+          new Blob([payload], { type: "application/json" })
+        );
+      } else {
+        fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: payload,
+          keepalive: true,
+        });
+      }
+    } catch {
+      // ignore: an unreportable crash is still a rendered fallback
+    }
   }
 
   render() {

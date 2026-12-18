@@ -15,6 +15,7 @@ from ...utils.kafka_service import kafka_service
 from ...utils.otp import issue_otp, check_otp, OTP_TTL_MINUTES
 from ...utils.cache import invalidate_auth_cache
 from ...utils.outbox import enqueue_email, EMAIL_CHANGE_OTP, EMAIL_CHANGE_NOTICE
+from ...utils.mfa_stepup import require_recent_mfa
 
 
 def _current_user():
@@ -26,6 +27,7 @@ def _current_user():
 
 @api_bp.route("/auth/email/change-request", methods=["POST"])
 @jwt_required()
+@require_recent_mfa()
 def request_email_change():
     user = _current_user()
     if not user:
