@@ -151,6 +151,42 @@ def test_password_change_revokes_access_and_refresh_tokens(app, client, make_use
     assert _login(client, user.email, "TestPass123").status_code == 401
 
 
+def test_a_family_has_exactly_one_live_token_after_rotations(client, make_user):
+    user = make_user(email="one-live@example.com")
+    assert _login(client, user.email).status_code == 200
+
+    for _ in range(3):
+        assert client.post("/api/auth/refresh").status_code == 200
+
+    family = RefreshToken.query.filter_by(user_id=user.id).first().family_id
+    live = RefreshToken.query.filter_by(
+        family_id=family, used_at=None, revoked_at=None
+    ).count()
+    assert live == 1
+    # Old tokens stay in the family as history (for reuse detection).
+    assert RefreshToken.query.filter_by(family_id=family).count() == 4
+
+
+def test_reuse_inside_the_grace_window_does_not_revoke_the_family(
+    app, client, make_user
+):
+    user = make_user(email="grace@example.com")
+    assert _login(client, user.email).status_code == 200
+    first = _refresh_cookie(client)
+
+    # Rotate, then present the previous token immediately (two tabs / retry).
+    assert client.post("/api/auth/refresh").status_code == 200
+    replay = _client_with_refresh_cookie(app, first).post("/api/auth/refresh")
+
+    assert replay.status_code == 200
+    # The family survived: the newest token still works.
+    newest = _refresh_cookie(client)
+    assert (
+        _client_with_refresh_cookie(app, newest).post("/api/auth/refresh").status_code
+        == 200
+    )
+
+
 def _login_in_new_client(app, email):
     client = app.test_client()
     login = _login(client, email)
