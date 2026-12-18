@@ -3,8 +3,23 @@ Pagination utilities for RecruAI API endpoints
 Provides efficient pagination for large datasets to prevent memory issues and improve performance.
 """
 
+import base64
+import json
+from datetime import date, datetime
+
 from flask import request
-from sqlalchemy import Boolean, Date, DateTime, Float, Integer, Numeric, desc, inspect
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    Integer,
+    Numeric,
+    and_,
+    desc,
+    inspect,
+    or_,
+)
 from typing import Dict, List, Any, Tuple
 
 # Columns that must never be filterable/sortable via request params.
@@ -80,6 +95,108 @@ class Pagination:
                 'prev_page': self.page - 1 if self.page > 1 else None
             }
         }
+
+
+CURSOR_VERSION = 1
+MAX_CURSOR_LENGTH = 512
+
+
+def encode_cursor(values: Dict[str, Any]) -> str:
+    """Opaque, URL-safe cursor. Clients must treat it as a black box."""
+    payload = {"v": CURSOR_VERSION, **values}
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def decode_cursor(cursor: str) -> Dict[str, Any]:
+    """Decoded cursor, or {} for anything malformed/oversized (never raises)."""
+    if not cursor or len(cursor) > MAX_CURSOR_LENGTH:
+        return {}
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode()))
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(payload, dict) or payload.get("v") != CURSOR_VERSION:
+        return {}
+    return payload
+
+
+def _cursor_scalar(value):
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    return value
+
+
+def _restore_scalar(column, value):
+    coltype = getattr(column, "type", None)
+    if isinstance(coltype, DateTime):
+        return datetime.fromisoformat(value)
+    if isinstance(coltype, Date):
+        return date.fromisoformat(value)
+    return value
+
+
+class CursorPagination:
+    """Keyset pagination over ``(sort_column, id)``, same direction for both.
+
+    Offset pagination degrades with table size and skips/duplicates rows while
+    data changes underneath it. A cursor holds the last row's key, so the next
+    page is an index range scan no matter how deep it is. The sort column
+    should be non-null and indexed together with the primary key.
+    """
+
+    def __init__(
+        self,
+        query,
+        model_class,
+        sort_column: str,
+        cursor: str = None,
+        per_page: int = 20,
+        max_per_page: int = 100,
+        descending: bool = True,
+    ):
+        self.query = query
+        self.model_class = model_class
+        self.sort_column = sort_column
+        self.cursor = cursor
+        self.per_page = min(max(1, per_page), max_per_page)
+        self.descending = descending
+
+    def paginate(self) -> Dict[str, Any]:
+        column = getattr(self.model_class, self.sort_column)
+        direction = column.desc if self.descending else column.asc
+        id_direction = (
+            self.model_class.id.desc if self.descending else self.model_class.id.asc
+        )
+        query = self.query.order_by(direction(), id_direction())
+
+        state = decode_cursor(self.cursor)
+        if state and "value" in state and "id" in state:
+            value = _restore_scalar(column, state["value"])
+            last_id = state["id"]
+            if self.descending:
+                query = query.filter(or_(
+                    column < value,
+                    and_(column == value, self.model_class.id < last_id),
+                ))
+            else:
+                query = query.filter(or_(
+                    column > value,
+                    and_(column == value, self.model_class.id > last_id),
+                ))
+
+        rows = query.limit(self.per_page + 1).all()
+        has_more = len(rows) > self.per_page
+        items = rows[: self.per_page]
+        next_cursor = None
+        if has_more and items:
+            last = items[-1]
+            next_cursor = encode_cursor({
+                "value": _cursor_scalar(getattr(last, self.sort_column)),
+                "id": last.id,
+            })
+        return {"items": items, "next_cursor": next_cursor, "has_more": has_more}
 
 
 def get_pagination_params() -> Tuple[int, int]:

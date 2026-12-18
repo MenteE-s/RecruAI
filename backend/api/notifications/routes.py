@@ -4,7 +4,12 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from .. import api_bp
 from ...extensions import db
 from ...models import Notification, User, Organization, Interview, Application
-from ...utils.pagination import Pagination, get_pagination_params, paginated_response
+from ...utils.pagination import (
+    CursorPagination,
+    Pagination,
+    get_pagination_params,
+    paginated_response,
+)
 from ...utils.security import log_security_event, sanitize_input
 from ...utils.kafka_service import KafkaService
 
@@ -54,13 +59,28 @@ def get_notifications():
         if show_favorited:
             query = query.filter(Notification.is_favorited == True)
 
-        # Order by creation date (newest first)
-        query = query.order_by(desc(Notification.created_at))
-
-        # Paginate
-        pagination_result = Pagination(query, page, per_page).paginate()
-        notifications = pagination_result['items']
-        pagination = pagination_result['pagination']
+        # Cursor mode is opt-in (?cursor=): keyset paging stays O(page) on big
+        # tables, while existing clients keep the page/per_page contract.
+        if "cursor" in request.args:
+            result = CursorPagination(
+                query,
+                Notification,
+                "created_at",
+                cursor=request.args.get("cursor"),
+                per_page=per_page,
+            ).paginate()
+            notifications = result["items"]
+            pagination = {
+                "per_page": per_page,
+                "next_cursor": result["next_cursor"],
+                "has_more": result["has_more"],
+            }
+        else:
+            # Order by creation date (newest first)
+            query = query.order_by(desc(Notification.created_at))
+            pagination_result = Pagination(query, page, per_page).paginate()
+            notifications = pagination_result['items']
+            pagination = pagination_result['pagination']
 
         # Format response (enriched: org logo + linked job included)
         notification_data = [notification.to_dict() for notification in notifications]

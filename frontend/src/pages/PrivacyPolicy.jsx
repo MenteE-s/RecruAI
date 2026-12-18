@@ -16,7 +16,7 @@ const PrivacyPolicy = () => {
 
             <div className="prose prose-gray max-w-none">
               <p className="text-sm text-gray-600 mb-8">
-                Last updated: November 30, 2025
+                Last updated: December 18, 2026
               </p>
 
               <section className="mb-8">
@@ -87,6 +87,19 @@ const PrivacyPolicy = () => {
                   <li>AI-generated analysis and feedback</li>
                   <li>Performance metrics and scoring</li>
                 </ul>
+
+                <h3 className="text-xl font-medium text-gray-900 mb-3 mt-4">
+                  2.4 Google Sign-In
+                </h3>
+                <p className="text-gray-700">
+                  If you choose &quot;Continue with Google&quot;, Google shares
+                  your name, email address and profile picture with us. We keep
+                  your name and email on your RecruAI account plus the stable
+                  Google account identifier needed to recognize you next time.
+                  We never receive your Google password and we do not store
+                  Google access or refresh tokens. Unlinking Google from
+                  Settings → Security deletes the stored identifier.
+                </p>
               </section>
 
               <section className="mb-8">
