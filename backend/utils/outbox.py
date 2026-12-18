@@ -37,6 +37,7 @@ EMAIL_WELCOME = "welcome"
 EMAIL_INVITATION = "invitation"
 EMAIL_CHANGE_OTP = "change_email_otp"
 EMAIL_CHANGE_NOTICE = "change_email_notice"
+EMAIL_SECURITY_ALERT = "security_alert"
 
 EMAIL_KINDS = frozenset({
     EMAIL_OTP,
@@ -46,6 +47,7 @@ EMAIL_KINDS = frozenset({
     EMAIL_INVITATION,
     EMAIL_CHANGE_OTP,
     EMAIL_CHANGE_NOTICE,
+    EMAIL_SECURITY_ALERT,
 })
 
 

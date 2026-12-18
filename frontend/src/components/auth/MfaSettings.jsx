@@ -3,6 +3,7 @@ import { FiCheckCircle, FiCopy, FiDownload, FiShield } from "react-icons/fi";
 import { setAuthSession, verifyTokenWithServer } from "../../utils/auth";
 import { useToast } from "../ui/ToastContext";
 import { api } from "../../utils/apiClient";
+import { apiErrorMessage } from "../../utils/apiErrors";
 
 const inputCls =
   "block w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900 outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/10";
@@ -53,7 +54,7 @@ export default function MfaSettings() {
       setRecoveryCodes([]);
       setCode("");
     } catch (err) {
-      setError(err.message);
+      setError(apiErrorMessage(err, "Could not start setup."));
     } finally {
       setBusy(false);
     }
@@ -77,7 +78,7 @@ export default function MfaSettings() {
         duration: 3000,
       });
     } catch (err) {
-      setError(err.message);
+      setError(apiErrorMessage(err, "Could not enable MFA."));
     } finally {
       setBusy(false);
     }
@@ -101,7 +102,7 @@ export default function MfaSettings() {
         duration: 3000,
       });
     } catch (err) {
-      setError(err.message);
+      setError(apiErrorMessage(err, "Could not disable MFA."));
     } finally {
       setBusy(false);
     }

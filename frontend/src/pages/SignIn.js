@@ -12,6 +12,7 @@ import {
 import { useToast } from "../components/ui/ToastContext";
 import { getSafeNextPath, setAuthSession } from "../utils/auth";
 import { api } from "../utils/apiClient";
+import { apiErrorMessage } from "../utils/apiErrors";
 import OtpVerify from "../components/auth/OtpVerify";
 import GoogleSignInButton from "../components/auth/GoogleSignInButton";
 
@@ -117,7 +118,7 @@ export default function SignIn() {
         });
         return;
       }
-      const msg = err.status === 0 ? "Network error" : err.message || "Sign in failed";
+      const msg = apiErrorMessage(err, "Sign in failed");
       setError(msg);
       showToast({
         message: msg,
@@ -148,7 +149,7 @@ export default function SignIn() {
       });
       navigate(nextPath || "/feed", { replace: true });
     } catch (err) {
-      setError("Network error");
+      setError(apiErrorMessage(err, "Verification failed"));
     } finally {
       setLoading(false);
     }

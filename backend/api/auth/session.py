@@ -255,6 +255,16 @@ def refresh_session():
             _revoke_family(row.family_id, now)
             db.session.commit()
             try:
+                from ...utils.security_alerts import maybe_alert
+
+                maybe_alert(
+                    "refresh_reuse",
+                    db.session.get(User, row.user_id),
+                    request.remote_addr,
+                )
+            except Exception:
+                logger.exception("Failed to queue the refresh-reuse alert")
+            try:
                 log_security_event(
                     "refresh_token_reuse_detected",
                     user_id=row.user_id,

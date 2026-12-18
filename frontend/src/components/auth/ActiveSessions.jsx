@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { FiLogOut, FiMonitor, FiSmartphone } from "react-icons/fi";
 import { clearLocalAuth } from "../../utils/auth";
 import { api } from "../../utils/apiClient";
+import { apiErrorMessage } from "../../utils/apiErrors";
 import { useToast } from "../ui/ToastContext";
 
 function describeAgent(ua) {
@@ -65,7 +66,7 @@ export default function ActiveSessions() {
       await load();
     } catch (err) {
       showToast({
-        message: err.message,
+        message: apiErrorMessage(err, "Could not sign that device out."),
         type: "error",
         position: "side",
       });

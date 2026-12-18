@@ -63,6 +63,25 @@ def _get_redis_client():
         return None
 
 
+def counter_bump(key: str, ttl: int) -> Optional[int]:
+    """Atomically increment a counter (Redis INCR), returning the new value.
+
+    None when Redis is unavailable. Burst-deduped alerting treats that as
+    "send nothing": a lost counter must never mean a duplicate email.
+    """
+    client = _get_redis_client()
+    if not client:
+        return None
+    try:
+        value = int(client.incr(key))
+        if value == 1:
+            client.expire(key, ttl)
+        return value
+    except Exception as e:
+        logger.warning(f"Cache INCR failed for key {key}: {e}")
+        return None
+
+
 def cache_get(key: str) -> Optional[Any]:
     """Retrieve a value from cache. Returns None on miss or error."""
     client = _get_redis_client()

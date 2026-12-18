@@ -64,6 +64,15 @@ def login():
         log_security_event("login_failed", user_id=user.id, ip_address=request.remote_addr, email=email)
         db.session.commit()
         kafka_service.emit_event("user_login_failed", {"user_id": user.id, "email": email, "reason": "invalid_password", "ip": request.remote_addr})
+        try:
+            from ...utils.security_alerts import maybe_alert
+
+            maybe_alert("failed_login", user, request.remote_addr)
+            if user.is_account_locked():
+                maybe_alert("lockout", user, request.remote_addr)
+        except Exception:
+            # Alerting is best effort; it must never change the login result.
+            pass
         return jsonify({"error": "invalid credentials"}), 401
 
     if user.deleted_at is not None:

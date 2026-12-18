@@ -28,6 +28,7 @@ def _send_email(payload: dict) -> None:
         EMAIL_OTP,
         EMAIL_PASSWORD_CHANGED,
         EMAIL_PASSWORD_RESET,
+        EMAIL_SECURITY_ALERT,
         EMAIL_WELCOME,
     )
 
@@ -60,6 +61,13 @@ def _send_email(payload: dict) -> None:
         )
     elif kind == EMAIL_CHANGE_NOTICE:
         ok, err = emails.send_email_change_notice(to_email, ctx.get("name", ""), ctx["new_email"])
+    elif kind == EMAIL_SECURITY_ALERT:
+        ok, err = emails.send_security_alert_email(
+            to_email,
+            ctx.get("name", ""),
+            ctx.get("reason", ""),
+            ctx.get("ip_address", ""),
+        )
     else:
         raise UnknownOutboxType(f"unknown email kind: {kind!r}")
 
