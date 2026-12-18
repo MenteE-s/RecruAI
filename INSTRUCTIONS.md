@@ -85,6 +85,7 @@ cd frontend && npm run e2e
 - Write "why" comments (the repo's strong convention), 4-space indent in new code.
 
 ### Frontend (React CRA)
+- **Always lint, test and build frontend changes**: `npx eslint <touched files>`, `npm run test:ci`, and `npm run build` (it needs `REACT_APP_API_BASE_URL` and `REACT_APP_SOCKET_URL`). A change is not done until all three are green.
 - Add routes in `App.js` as lazy imports; keep dynamic slug routes last.
 - Use relative imports (aliases in `jsconfig.json` are unused).
 - Use `utils/auth.js` helpers for API calls; don't hand-roll tokens. Access tokens stay
