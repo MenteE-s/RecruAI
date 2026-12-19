@@ -202,7 +202,11 @@ to `production` after manual approval.
 6. Role checks must be re-read from the DB, never trusted from JWT claims.
 7. Rate limits attach to endpoints **by name**; renames silently drop limits
    (logged as warnings; `test_rate_limits.py` guards).
-8. Uploads are local-disk and served from `/uploads/<path>` by the app.
+8. Uploads are local-disk by default (`backend/uploads`, served from
+   `/uploads/<path>`; private files via signed `/api/files/<token>`). With
+   `UPLOAD_STORAGE=s3` (+ `UPLOAD_S3_*`) the same routes redirect to
+   S3-compatible storage, which is what lets API replicas run without a shared
+   filesystem.
 9. `TEST_DATABASE_URL` must point at a real Postgres and contain "test" in the DB or
    schema name.
 10. Frontend `engines` requires Node >= 22.22; CI uses Node 22.

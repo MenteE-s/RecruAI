@@ -3,7 +3,7 @@ import click
 from dotenv import load_dotenv
 import uuid
 
-from flask import Flask, current_app, g, jsonify, send_from_directory, request
+from flask import Flask, current_app, g, jsonify, redirect, send_from_directory, request
 
 # support running as a module (recommended) and as a script
 try:
@@ -648,9 +648,14 @@ def create_app(config_object: object | None = None):
 	# served only through signed URLs at /api/files/<token>.
 	@app.route('/uploads/<path:filename>')
 	def uploaded_file(filename):
+		from .utils.storage import get_storage
 		from .utils.uploads import is_private
 		if is_private(filename):
 			return jsonify({"error": "not found"}), 404
+		storage = get_storage()
+		if storage.name != "local":
+			# The bucket serves the bytes; this app only vouches for publicness.
+			return redirect(storage.public_url(filename))
 		resp = send_from_directory(os.path.join(here, 'uploads'), filename)
 		resp.headers.setdefault("X-Content-Type-Options", "nosniff")
 		return resp
@@ -658,11 +663,15 @@ def create_app(config_object: object | None = None):
 	# Short-lived signed access to private uploads (recordings, resumes).
 	@app.route('/api/files/<path:token>')
 	def signed_file(token):
+		from .utils.storage import get_storage
 		from .utils.uploads import UPLOAD_ROOT, verify_file_token
 		try:
 			relative_path = verify_file_token(token)
 		except ValueError:
 			return jsonify({"error": "This file link is invalid or has expired."}), 404
+		storage = get_storage()
+		if storage.name != "local":
+			return redirect(storage.signed_url(relative_path, 300))
 		resp = send_from_directory(str(UPLOAD_ROOT), relative_path, conditional=True)
 		resp.headers.setdefault("X-Content-Type-Options", "nosniff")
 		resp.headers["Cache-Control"] = "private, max-age=300"
