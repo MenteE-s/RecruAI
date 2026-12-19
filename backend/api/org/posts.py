@@ -152,7 +152,18 @@ def create_post():
         # Public job URL (/in/jobs/<slug>). Title-derived and fixed from here
         # on, so a later title edit can't break a link already shared.
         from ...utils.slug import unique_post_slug
+        from ...utils.embedding_refresh import enqueue_refresh
         post.slug = unique_post_slug(post.title, Post)
+
+        # J5: new posts get their id during the flush above, so queue the
+        # embedding refresh explicitly in the same transaction.
+        enqueue_refresh(
+            db.session,
+            "job",
+            post.id,
+            reason="job_created",
+            organization_id=str(post.organization_id) if post.organization_id is not None else None,
+        )
 
         db.session.commit()
         

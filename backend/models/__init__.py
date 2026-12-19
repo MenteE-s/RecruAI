@@ -64,6 +64,7 @@ from .ai_provider_config import AIProviderConfig
 from .plan import Plan
 from .user_mfa import UserMFA
 from .profile_slug_history import ProfileSlugHistory
+from .embedding_refresh import EmbeddingRefresh
 
 __all__ = [
     "User",
@@ -71,6 +72,7 @@ __all__ = [
     "RefreshToken",
     "UserMFA",
     "ProfileSlugHistory",
+    "EmbeddingRefresh",
     "Organization",
     "OrganizationInvitation",
     "TeamMember",

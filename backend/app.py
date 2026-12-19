@@ -116,6 +116,12 @@ def create_app(config_object: object | None = None):
 	db.init_app(app)
 	migrate.init_app(app, db)
 
+	# J5: profile/job edits enqueue embedding refreshes in the same transaction
+	# (drained by the scheduler worker job "embedding_refresh").
+	from .utils.embedding_refresh import register_embedding_refresh_hooks
+
+	register_embedding_refresh_hooks()
+
 	# Register pgvector psycopg2 adapter so lists are sent as vector type in queries
 	from sqlalchemy import event
 	from pgvector.psycopg2 import register_vector

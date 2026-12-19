@@ -529,6 +529,12 @@ def purge_account(user_id: int, force: bool = False, now=None, reason: str = "sc
             "user_id = :uid_text",
             {"uid_text": str(user.id)},
         )
+        # Pending embedding refreshes are text-keyed the same way.
+        _delete_sql(
+            "embedding_refresh_queue",
+            "entity_type = 'profile' AND entity_id = :uid_text",
+            {"uid_text": str(user.id)},
+        )
         # Agent embeddings are text-keyed too. The agents themselves are
         # deleted above, so their derived vectors must not outlive them.
         clause, params = _in_clause(

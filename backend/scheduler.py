@@ -61,6 +61,13 @@ def _job_ai_usage_report():
     return {"rows_updated": report.get("accounts", 0), "detail": str(report)}
 
 
+def _job_embedding_refresh():
+    from .utils.embedding_refresh import process_refresh_queue
+
+    result = process_refresh_queue(batch_size=50)
+    return {"rows_updated": result["processed"], "detail": result["detail"]}
+
+
 def _job_mentorship_nudges(app):
     from .mentorship.nudges import send_stale_plan_nudges
 
@@ -99,10 +106,15 @@ def _job_retention_cleanup():
         ).delete(synchronize_session=False)
     )
 
+    # Embedding refresh rows that exhausted their retries a week ago.
+    from .utils.embedding_refresh import purge_exhausted
+
+    exhausted_deleted = purge_exhausted()
+
     db.session.commit()
     return {
-        "rows_updated": deleted + analytics_deleted,
-        "detail": "expired/consumed otps; profile analytics past retention",
+        "rows_updated": deleted + analytics_deleted + exhausted_deleted,
+        "detail": "expired/consumed otps; profile analytics past retention; dead embedding refreshes",
     }
 
 
@@ -115,6 +127,7 @@ JOB_DEFINITIONS = {
     "ai_usage_report": (86400, _job_ai_usage_report),
     "mentorship_nudges": (21600, _job_mentorship_nudges),
     "retention_cleanup": (43200, _job_retention_cleanup),
+    "embedding_refresh": (300, _job_embedding_refresh),
 }
 
 

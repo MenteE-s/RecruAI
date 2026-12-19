@@ -19,6 +19,7 @@ from backend.extensions import db
 from backend.models import (
     AccountDeletion,
     AgentEmbedding,
+    EmbeddingRefresh,
     Interview,
     InterviewDecisionHistory,
     MentorshipPlan,
@@ -214,11 +215,18 @@ def test_hard_purge_removes_owned_rows_and_keeps_the_audit(
         ),
     ])
     db.session.commit()
+    # The Skill write queued a profile embedding refresh for this user.
+    assert EmbeddingRefresh.query.filter_by(
+        entity_type="profile", entity_id=str(user_id)
+    ).count() == 1
 
     assert purge_account(user_id, force=True) == "purged"
     db.session.expunge_all()
 
     assert db.session.get(User, user_id) is None
+    assert EmbeddingRefresh.query.filter_by(
+        entity_type="profile", entity_id=str(user_id)
+    ).count() == 0
     assert Skill.query.filter_by(user_id=user_id).count() == 0
     assert Notification.query.filter_by(user_id=user_id).count() == 0
     assert Interview.query.filter_by(user_id=user_id).count() == 0

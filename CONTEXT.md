@@ -212,6 +212,11 @@ to `production` after manual approval.
 10. Frontend `engines` requires Node >= 22.22; CI uses Node 22.
 11. `/organization/*` legacy routes must stay above `/:slug` in the router.
 12. Billing is disabled by design; `billing_disabled` (410) is expected, not a bug.
+13. Recommendation embeddings are refreshed asynchronously: profile/job writes
+    enqueue `embedding_refresh_queue` rows in the same transaction, and the
+    `embedding_refresh` scheduler job (5 min) drains them. Saves never call the
+    embedding provider inline; failed refreshes back off and stop after 5 tries,
+    and the next edit resets the row.
 
 ## 11. Where to start reading
 
