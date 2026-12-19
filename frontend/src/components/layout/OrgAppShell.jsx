@@ -203,6 +203,12 @@ export function OrgAppShell({ title, subtitle, actions, rail, children, classNam
 
   return (
     <div className="min-h-full bg-surface org-shell">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-xl focus:bg-surface focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-ink focus:shadow-s15"
+      >
+        Skip to content
+      </a>
       <div
         className={cn(
           "mx-auto flex w-full items-start",
@@ -211,8 +217,10 @@ export function OrgAppShell({ title, subtitle, actions, rail, children, classNam
       >
         <OrgSidebar />
         <main
+          id="main-content"
+          tabIndex={-1}
           className={cn(
-            "min-h-screen min-w-0 flex-1",
+            "min-h-screen min-w-0 flex-1 outline-none",
             hasRail ? "xl:w-[640px] xl:flex-none" : "max-w-5xl",
             className
           )}
