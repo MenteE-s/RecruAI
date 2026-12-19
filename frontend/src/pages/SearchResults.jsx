@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import GlobalSearch, { resultTarget } from "../components/search/GlobalSearch";
 import MenteeLoader from "../components/ui/MenteeLoader";
-import { getUploadUrl } from "../utils/auth";
+import { getUploadVariantUrl } from "../utils/auth";
 import { api } from "../utils/apiClient";
 import { bestResult, withoutTopResult } from "../utils/searchRanking";
 import {
@@ -29,7 +29,7 @@ const TYPE_META = {
 function Avatar({ item, kind, size = "w-10 h-10" }) {
   // People and companies name their image field differently.
   const image = kind === "person" ? item.profile_picture : item.profile_image;
-  const url = image ? getUploadUrl(image) : null;
+  const url = image ? getUploadVariantUrl(image, 128) : null;
   return url ? (
     <img src={url} alt="" className={`${size} rounded-full object-cover border border-gray-200 shrink-0`} />
   ) : (

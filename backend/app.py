@@ -56,6 +56,12 @@ def create_app(config_object: object | None = None):
 	if config_object is None:
 		load_dotenv(dotenv_path, override=True)
 
+	# Python's mimetypes table is OS-dependent and does not always know WebP;
+	# without this, re-encoded uploads are served as application/octet-stream.
+	import mimetypes
+
+	mimetypes.add_type("image/webp", ".webp")
+
 	app = Flask(__name__)
 	app.config.from_object(config_object or Config)
 
@@ -659,11 +665,25 @@ def create_app(config_object: object | None = None):
 		if is_private(filename):
 			return jsonify({"error": "not found"}), 404
 		storage = get_storage()
+
+		# Width-capped variant (?w=128): generated once and cached beside the
+		# original. Any failure falls back to the original rather than a 500.
+		width = request.args.get("w", type=int)
+		if width is not None:
+			from .utils.image_variants import ensure_variant
+			try:
+				filename = ensure_variant(filename, width)
+			except Exception:  # noqa: BLE001 - variant is an optimization
+				pass
+
 		if storage.name != "local":
 			# The bucket serves the bytes; this app only vouches for publicness.
 			return redirect(storage.public_url(filename))
 		resp = send_from_directory(os.path.join(here, 'uploads'), filename)
 		resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+		# Opaque UUID names never change content, and variants are derived from
+		# them, so both can be cached forever.
+		resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
 		return resp
 
 	# Short-lived signed access to private uploads (recordings, resumes).
