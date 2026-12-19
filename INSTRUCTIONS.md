@@ -6,12 +6,15 @@
 ## 0. Golden rules (non-negotiable)
 
 1. **Do not push until Sania explicitly asks.** Commit locally if needed, never `git push`.
-2. **Never add another AI as co-author** of a commit or PR (no `Co-authored-by` naming an
+2. **Never push to `main`, a production branch or a production tag.** Production deploys
+   from `main` through CI after manual approval; an agent must never trigger that. Work
+   on a feature branch and target `underdev`.
+3. **Never add another AI as co-author** of a commit or PR (no `Co-authored-by` naming an
    AI, no AI in the author field). The author is Sania only.
-3. **Always think of the bigger picture** before changing code: how it fits the product,
+4. **Always think of the bigger picture** before changing code: how it fits the product,
    the architecture, existing patterns and the design direction.
-4. **Always test each feature** you add or change before calling it done.
-5. **Use pytest for backend testing** (Sania calls it "pydist"). Prefer fast, focused runs
+5. **Always test each feature** you add or change before calling it done.
+6. **Use pytest for backend testing** (Sania calls it "pydist"). Prefer fast, focused runs
    over the whole suite while iterating; run the relevant suite before finishing.
 
 ## 1. Design direction (decided)
