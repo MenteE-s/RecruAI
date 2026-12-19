@@ -193,7 +193,10 @@ const PrivacyPolicy = () => {
                   need your information, we will securely delete or anonymize
                   it. Verification codes are deleted within 24 hours of use or
                   expiry, and inactive accounts are purged 30 days after a
-                  confirmed deletion request.
+                  confirmed deletion request. Interview transcripts and call
+                  recordings are deleted one year after the interview; scores,
+                  feedback and hiring decisions are kept as records of those
+                  decisions.
                 </p>
               </section>
 

@@ -294,6 +294,19 @@ def _remove_uploads(paths, user_id: int):
         f"profile_pictures/user_{user_id}_profile.gif",
     ])
 
+    from .storage import get_storage
+
+    storage = get_storage()
+    if storage.name != "local":
+        # Object storage keys are not filesystem paths; the backend's own
+        # traversal checks do not apply, but the key shape is already normalized.
+        for relative in candidates:
+            try:
+                storage.delete(relative)
+            except Exception:
+                logger.exception("could not delete stored upload %s", relative)
+        return
+
     for relative in candidates:
         try:
             target = (root / relative).resolve()
@@ -514,6 +527,12 @@ def purge_account(user_id: int, force: bool = False, now=None, reason: str = "sc
         _delete_sql(
             "recommendation_profile_embeddings",
             "user_id = :uid_text",
+            {"uid_text": str(user.id)},
+        )
+        # Pending embedding refreshes are text-keyed the same way.
+        _delete_sql(
+            "embedding_refresh_queue",
+            "entity_type = 'profile' AND entity_id = :uid_text",
             {"uid_text": str(user.id)},
         )
         # Agent embeddings are text-keyed too. The agents themselves are

@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 from ...utils.pagination import Pagination, get_pagination_params, paginated_response, apply_filters_and_sorting, get_request_filters, get_sorting_params
 from ...utils.kafka_service import kafka_service as kafka
 from ...utils.application_history import record_transition, snapshot
+from ...utils.application_state import STAGES, can_transition, next_stages
 from ...utils.cache import (
     invalidate_job_cache,
     cache_get,
@@ -187,25 +188,45 @@ def create_application():
     if getattr(post, "status", None) not in (None, "active", "open"):
         return jsonify({"error": "That job is not accepting applications"}), 400
 
-    # Check if user already applied
+    # One row per (candidate, job). A withdrawn application is reopened instead
+    # of refused forever, so history stays attached to the same record.
     existing = Application.query.filter_by(user_id=user_id, post_id=post_id).first()
     if existing:
-        return jsonify({"error": "already applied to this job"}), 400
-
-    application = Application(
-        user_id=user_id,
-        post_id=post_id,
-        cover_letter=payload.get("cover_letter"),
-        resume_url=payload.get("resume_url"),
-        pipeline_stage="applied"
-    )
-    db.session.add(application)
+        withdrawn = (
+            existing.status == "withdrawn"
+            or existing.pipeline_stage == "withdrawn"
+        )
+        if not withdrawn:
+            return jsonify({
+                "error": "already applied to this job",
+                "code": "already_applied",
+            }), 400
+        before = snapshot(existing)
+        existing.status = "pending"
+        existing.pipeline_stage = "applied"
+        existing.applied_at = datetime.utcnow()
+        record_transition(
+            existing, before, source="candidate", changed_by_user_id=user_id
+        )
+        application = existing
+    else:
+        application = Application(
+            user_id=user_id,
+            post_id=post_id,
+            cover_letter=payload.get("cover_letter"),
+            resume_url=payload.get("resume_url"),
+            pipeline_stage="applied"
+        )
+        db.session.add(application)
     try:
         db.session.commit()
     except IntegrityError:
         # Lost the race against another submit (double click, two tabs).
         db.session.rollback()
-        return jsonify({"error": "already applied to this job"}), 400
+        return jsonify({
+            "error": "already applied to this job",
+            "code": "already_applied",
+        }), 400
 
     # Application counts on job cards must refresh + per-user dashboard cache
     invalidate_job_cache(application.post_id)
@@ -332,16 +353,21 @@ def update_application_status(app_id):
     before = snapshot(application)
     payload = request.get_json(silent=True) or {}
     allowed_statuses = {"pending", "reviewed", "accepted", "rejected", "withdrawn"}
-    allowed_stages = {"applied", "screening", "interview_scheduled", "interview_completed",
-                      "offer_extended", "offer_accepted", "hired", "rejected"}
     if "status" in payload:
         if payload["status"] not in allowed_statuses:
             return jsonify({"error": f"Invalid status. Allowed: {sorted(allowed_statuses)}"}), 400
         application.status = payload["status"]
     if "pipeline_stage" in payload:
-        if payload["pipeline_stage"] not in allowed_stages:
-            return jsonify({"error": f"Invalid pipeline_stage. Allowed: {sorted(allowed_stages)}"}), 400
-        application.pipeline_stage = payload["pipeline_stage"]
+        new_stage = payload["pipeline_stage"]
+        if new_stage not in STAGES:
+            return jsonify({"error": f"Invalid pipeline_stage. Allowed: {sorted(STAGES)}"}), 400
+        if not can_transition(application.pipeline_stage, new_stage):
+            return jsonify({
+                "error": "That pipeline move is not allowed.",
+                "code": "invalid_stage_transition",
+                "allowed": next_stages(application.pipeline_stage),
+            }), 409
+        application.pipeline_stage = new_stage
     # Handle onboarding status update
     if "onboarded" in payload:
         if not isinstance(payload["onboarded"], bool):
@@ -507,10 +533,15 @@ def update_pipeline_stage(app_id):
     if not new_stage:
         return jsonify({"error": "pipeline_stage is required"}), 400
 
-    # Validate stage
-    valid_stages = ["applied", "screening", "interview_scheduled", "interview_completed", "offer_extended", "offer_accepted", "hired", "rejected"]
-    if new_stage not in valid_stages:
+    # Validate stage, then the move itself (the state machine is the table).
+    if new_stage not in STAGES:
         return jsonify({"error": "Invalid pipeline stage"}), 400
+    if not can_transition(application.pipeline_stage, new_stage):
+        return jsonify({
+            "error": "That pipeline move is not allowed.",
+            "code": "invalid_stage_transition",
+            "allowed": next_stages(application.pipeline_stage),
+        }), 409
 
     before = snapshot(application)
     application.pipeline_stage = new_stage

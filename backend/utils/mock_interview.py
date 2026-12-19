@@ -26,6 +26,8 @@ import json
 import re
 from typing import Dict, List, Optional
 
+from ..utils.prompt_safety import UNTRUSTED_GUARD, redact_pii, wrap_untrusted
+
 # ---------------------------------------------------------------------------
 # Phases. Order is the interview; a session walks it and never skips.
 # ---------------------------------------------------------------------------
@@ -210,8 +212,10 @@ def build_question_prompt(phase: Optional[str], skills: List[str],
 def build_followup_prompt(question: str, answer: str, skills: List[str]) -> str:
     allowed = ", ".join(skills[:24]) if skills else "any relevant"
     return (
-        f"The interviewer asked: {question}\n\n"
-        f"The candidate answered: {answer}\n\n"
+        f"{UNTRUSTED_GUARD}\n\n"
+        f"The interviewer asked:\n{wrap_untrusted(question, max_length=1000)}\n\n"
+        f"The candidate answered:\n"
+        f"{wrap_untrusted(redact_pii(answer), max_length=MAX_ANSWER_CHARS)}\n\n"
         f"Skills in scope: {allowed}\n\n"
         f"Write ONE follow-up a real interviewer would ask next, given that answer.\n"
         f"A follow-up digs into something the answer raised or glossed over. If the\n"
@@ -294,8 +298,9 @@ def build_feedback_prompt(transcript: List[Dict], skills: List[str]) -> str:
     joined = "\n\n".join(lines)
     listed = ", ".join(skills) if skills else "none recorded"
     return (
+        f"{UNTRUSTED_GUARD}\n\n"
         f"Skills this interview covered: {listed}\n\n"
-        f"Transcript:\n{joined}\n\n"
+        f"Transcript:\n{wrap_untrusted(redact_pii(joined), max_length=20000)}\n\n"
         f"Score each dimension 0-100, then list strengths and improvements. "
         f"Every one needs a verbatim quote from the transcript above."
     )

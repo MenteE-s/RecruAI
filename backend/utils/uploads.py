@@ -9,14 +9,12 @@ served by ``/api/files/<token>``.
 
 import io
 import uuid
-from pathlib import Path
 
 from flask import current_app
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from .security import check_file_security
-
-UPLOAD_ROOT = Path(__file__).resolve().parents[1] / "uploads"
+from .storage import UPLOAD_ROOT, get_storage
 
 # First path segment of anything the public /uploads route must never serve.
 PRIVATE_DIRS = {"recordings", "resumes", "exports"}
@@ -109,8 +107,6 @@ def store_upload(file_storage, subdir, kind="image", max_bytes=5 * 1024 * 1024):
     if kind == "image":
         data, ext = _strip_image_metadata(data, ext)
 
-    target_dir = UPLOAD_ROOT / subdir
-    target_dir.mkdir(parents=True, exist_ok=True)
     name = f"{uuid.uuid4().hex}.{ext}"
-    (target_dir / name).write_bytes(data)
-    return f"{subdir}/{name}"
+    # Local disk by default; S3-compatible storage when configured.
+    return get_storage().save(f"{subdir}/{name}", data)

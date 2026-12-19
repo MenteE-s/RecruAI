@@ -135,14 +135,20 @@ export default function PublicProfileBySlug() {
           setNotFound(true);
           return;
         }
-        setData(profileResult.value?.payload || null);
+        const payload = profileResult.value?.payload || null;
+        if (payload?.redirect_slug) {
+          // The handle was renamed; old shared links follow the redirect.
+          navigate(`/in/${payload.redirect_slug}`, { replace: true });
+          return;
+        }
+        setData(payload);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
 
     return () => { cancelled = true; };
-  }, [slug]);
+  }, [slug, navigate]);
 
   // The owner can opt out of search-engine indexing; the API reports that
   // choice alongside the public payload (robots.txt cannot be per-profile).

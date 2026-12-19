@@ -120,6 +120,15 @@ class Config:
     # Security: Request size limits
     MAX_CONTENT_LENGTH = 16 * 1024 * 1024  # 16MB max request size
 
+    # Upload storage: local disk by default. UPLOAD_STORAGE=s3 switches to
+    # S3-compatible storage (AWS S3, OCI Object Storage, MinIO, R2), which is
+    # what lets several API replicas run without a shared filesystem.
+    UPLOAD_STORAGE = os.getenv("UPLOAD_STORAGE", "local").strip().lower()
+    UPLOAD_S3_BUCKET = os.getenv("UPLOAD_S3_BUCKET")
+    UPLOAD_S3_REGION = os.getenv("UPLOAD_S3_REGION")
+    UPLOAD_S3_ENDPOINT_URL = os.getenv("UPLOAD_S3_ENDPOINT_URL")
+    UPLOAD_S3_PUBLIC_BASE_URL = os.getenv("UPLOAD_S3_PUBLIC_BASE_URL")
+
     # CORS configuration - auto-detect based on environment
     FRONTEND_ORIGIN = os.getenv(
         "FRONTEND_ORIGIN",

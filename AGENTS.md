@@ -7,6 +7,8 @@ Full context: `CONTEXT.md` · Working rules: `INSTRUCTIONS.md` · Plans: `plans/
 ## Git
 
 - **Do not push until Sania explicitly asks for it.** Commit locally if needed, but never `git push`.
+- **Never push to `main`, a production branch or a production tag.** Production deploys from `main` through CI after manual approval; an agent must never trigger that. Work on a feature branch and target `underdev`.
+- **Before every push:** sync with `underdev`, and run the full backend suite (`pytest tests`). Never push on a red suite.
 - **Never add another AI as co-author** (no `Co-authored-by` trailers naming an AI, no AI in the commit author). The author is Sania only.
 
 ## Working style

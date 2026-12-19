@@ -5,7 +5,7 @@ from ...extensions import db
 from ...models import Interview, InterviewAnalysis, Message, ConversationMessage, User
 from ...ai_service import get_ai_service
 from ...utils.ai_budget import AIBudgetError
-from ...utils.prompt_safety import UNTRUSTED_GUARD, wrap_untrusted
+from ...utils.prompt_safety import UNTRUSTED_GUARD, redact_pii, wrap_untrusted
 from ...utils.org_permissions import (
     ANALYTICS_VIEW,
     INTERVIEWS_MANAGE,
@@ -156,7 +156,7 @@ Interview Details:
 - Description: {interview.description or 'Not specified'}
 
 Conversation:
-{wrap_untrusted(conversation_text)}
+{wrap_untrusted(redact_pii(conversation_text))}
 
 Provide a detailed analysis with accurate scores based on the actual content and quality of responses."""
 
