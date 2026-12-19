@@ -34,6 +34,9 @@
 
 - Main integration branch: `underdev`. Production: `production` (protected, deploys via CI
   after manual approval). Create a feature branch off `underdev` for non-trivial work.
+- **Before every push:** sync with `underdev` (fetch + merge it into your branch), and
+  run the full backend suite (`pytest tests`). Never push on a red suite, and never
+  push to `main`/`production`.
 - Never commit `.env` files, keys, dumps, uploads, or `node_modules`.
 - Keep migrations to **exactly one head**; CI enforces it
   (`scripts/check-migration-head.sh`).
