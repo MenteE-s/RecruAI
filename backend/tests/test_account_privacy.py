@@ -19,11 +19,14 @@ from backend.extensions import db
 from backend.models import (
     AccountDeletion,
     AgentEmbedding,
+    ConversationMemory,
+    ConversationMessage,
     EmbeddingRefresh,
     Interview,
     InterviewDecisionHistory,
     MentorshipPlan,
     MentorshipStep,
+    Message,
     Notification,
     PracticeAIAgent,
     RefreshToken,
@@ -220,6 +223,24 @@ def test_hard_purge_removes_owned_rows_and_keeps_the_audit(
         entity_type="profile", entity_id=str(user_id)
     ).count() == 1
 
+    # Transcript text hangs off the interview; it must not outlive the account.
+    interview_id = Interview.query.filter_by(user_id=user_id).one().id
+    db.session.add_all([
+        ConversationMemory(
+            interview_id=interview_id, user_id=user_id,
+            message_type="user", content="private transcript",
+        ),
+        ConversationMessage(
+            interview_id=interview_id, sender_type="user",
+            sender_user_id=user_id, content="private transcript",
+        ),
+        Message(
+            interview_id=interview_id, user_id=user_id,
+            content="private transcript",
+        ),
+    ])
+    db.session.commit()
+
     assert purge_account(user_id, force=True) == "purged"
     db.session.expunge_all()
 
@@ -227,6 +248,9 @@ def test_hard_purge_removes_owned_rows_and_keeps_the_audit(
     assert EmbeddingRefresh.query.filter_by(
         entity_type="profile", entity_id=str(user_id)
     ).count() == 0
+    assert ConversationMemory.query.filter_by(interview_id=interview_id).count() == 0
+    assert ConversationMessage.query.filter_by(interview_id=interview_id).count() == 0
+    assert Message.query.filter_by(interview_id=interview_id).count() == 0
     assert Skill.query.filter_by(user_id=user_id).count() == 0
     assert Notification.query.filter_by(user_id=user_id).count() == 0
     assert Interview.query.filter_by(user_id=user_id).count() == 0
@@ -257,3 +281,28 @@ def test_purge_due_accounts_only_takes_accounts_past_the_grace_period(
     db.session.expunge_all()
     assert db.session.get(User, due_id) is None
     assert db.session.get(User, not_due_id) is not None
+
+
+def test_purge_deletes_recording_files(make_user, tmp_path, monkeypatch):
+    """I5: a deleted account leaves no recordings on disk."""
+    monkeypatch.setattr("backend.utils.account_deletion.UPLOAD_ROOT", tmp_path)
+    recording = tmp_path / "recordings" / "call.mp4"
+    recording.parent.mkdir()
+    recording.write_bytes(b"video")
+
+    user = make_user(email="recording-owner@example.com")
+    db.session.add(
+        Interview(
+            user_id=user.id,
+            title="Recorded interview",
+            scheduled_at=datetime.utcnow() - timedelta(hours=3),
+            duration_minutes=60,
+            status="completed",
+            recording_url="/uploads/recordings/call.mp4",
+        )
+    )
+    db.session.commit()
+
+    assert purge_account(user.id, force=True) == "purged"
+
+    assert not recording.exists()

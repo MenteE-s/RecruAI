@@ -111,10 +111,25 @@ def _job_retention_cleanup():
 
     exhausted_deleted = purge_exhausted()
 
+    # Raw interview transcripts and call recordings past their window (I5).
+    from .utils.interview_retention import purge_expired_interview_data
+
+    interview = purge_expired_interview_data()
+
     db.session.commit()
     return {
-        "rows_updated": deleted + analytics_deleted + exhausted_deleted,
-        "detail": "expired/consumed otps; profile analytics past retention; dead embedding refreshes",
+        "rows_updated": (
+            deleted
+            + analytics_deleted
+            + exhausted_deleted
+            + interview["transcripts"]
+            + interview["recordings"]
+        ),
+        "detail": (
+            "expired/consumed otps; profile analytics past retention; dead "
+            f"embedding refreshes; interview transcripts={interview['transcripts']} "
+            f"recordings={interview['recordings']}"
+        ),
     }
 
 
