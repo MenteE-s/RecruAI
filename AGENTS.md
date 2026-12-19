@@ -22,7 +22,7 @@ Full context: `CONTEXT.md` · Working rules: `INSTRUCTIONS.md` · Plans: `plans/
 
 ## Repository conventions
 
-- Integration branch: `underdev`; production: `main` (protected, deploy via CI).
+- Integration branch: `underdev`; production: `production` (protected, deploy via CI).
 - Backend: Flask blueprints under `backend/api/<domain>/`, one model per file, Alembic migrations must keep a single head.
 - Frontend: React CRA, routes in `frontend/src/App.js`, API via `frontend/src/utils/auth.js` helpers.
 - Never commit secrets, `.env` files, uploads or keys. Treat AI output as untrusted.

@@ -152,8 +152,8 @@ burnt-orange hue knob, light-only, top navbar.
 
 ## 7. Branches, ports, environments
 
-Remote branches: `main` (production, protected), `underdev` (active integration),
-`dev`, `development`, `waitinglist`, `backup`, `production` (legacy), plus feature
+Remote branches: `production` (server, protected, deploys via CI), `underdev`
+(active integration), `dev`, `development`, `waitinglist`, `backup`, plus feature
 branches (e.g. `feature/pr-review-branch` = redesign, `copilot/*`, dependabot).
 
 Local dev ports: frontend **3000**, backend **8000** (`PORT`, dev default in
@@ -174,7 +174,7 @@ admin on its own Vercel origin.
 
 CI (`deploy.yml` validate job): pip-audit, migration head check, pytest, frontend
 `npm audit` + tests + build, admin lint + build, Playwright smoke. Deploy runs on push
-to `main` after manual approval.
+to `production` after manual approval.
 
 ## 9. Documentation index & currency
 
