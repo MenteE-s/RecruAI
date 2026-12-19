@@ -92,17 +92,21 @@ def build_review_prompt(project: Dict, submission: str, criteria: List[Dict]) ->
     """
     import json
 
+    from .prompt_safety import UNTRUSTED_GUARD, redact_pii, wrap_untrusted
+
     listed = "\n".join(f"{i + 1}. {c['text']}" for i, c in enumerate(criteria))
     return (
+        f"{UNTRUSTED_GUARD}\n\n"
         f"Project: {project.get('title')}\n"
         f"Summary: {project.get('summary') or '(none given)'}\n\n"
         f"Acceptance criteria the learner submitted work against:\n{listed}\n\n"
-        f"The learner's submission:\n\"\"\"\n{submission}\n\"\"\"\n\n"
+        f"The learner's submission:\n"
+        f"{wrap_untrusted(redact_pii(submission), max_length=20000)}\n\n"
         f"For each criterion decide one of: met, partially_met, not_met.\n"
         f"verdict, feedback and evidence_quote MUST be the numbered criterion's\n"
         f"own text — do not summarise, rename or reorder them.\n"
-        f"evidence_quote must be copied VERBATIM from inside the submission\n"
-        f"triple quotes above, and must be short. If you cannot find text that\n"
+        f"evidence_quote must be copied VERBATIM from inside the UNTRUSTED_DATA\n"
+        f"block above, and must be short. If you cannot find text that\n"
         f"decides the criterion, the answer is not_met with an empty quote.\n"
         f"Output JSON: " + json.dumps({"reviews": [
             {"criterion_index": 1, "verdict": "met",
