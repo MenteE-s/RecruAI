@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 from ...utils.pagination import Pagination, get_pagination_params, paginated_response, apply_filters_and_sorting, get_request_filters, get_sorting_params
 from ...utils.kafka_service import kafka_service as kafka
 from ...utils.application_history import record_transition, snapshot
+from ...utils.application_state import STAGES, can_transition, next_stages
 from ...utils.cache import (
     invalidate_job_cache,
     cache_get,
@@ -352,16 +353,21 @@ def update_application_status(app_id):
     before = snapshot(application)
     payload = request.get_json(silent=True) or {}
     allowed_statuses = {"pending", "reviewed", "accepted", "rejected", "withdrawn"}
-    allowed_stages = {"applied", "screening", "interview_scheduled", "interview_completed",
-                      "offer_extended", "offer_accepted", "hired", "rejected"}
     if "status" in payload:
         if payload["status"] not in allowed_statuses:
             return jsonify({"error": f"Invalid status. Allowed: {sorted(allowed_statuses)}"}), 400
         application.status = payload["status"]
     if "pipeline_stage" in payload:
-        if payload["pipeline_stage"] not in allowed_stages:
-            return jsonify({"error": f"Invalid pipeline_stage. Allowed: {sorted(allowed_stages)}"}), 400
-        application.pipeline_stage = payload["pipeline_stage"]
+        new_stage = payload["pipeline_stage"]
+        if new_stage not in STAGES:
+            return jsonify({"error": f"Invalid pipeline_stage. Allowed: {sorted(STAGES)}"}), 400
+        if not can_transition(application.pipeline_stage, new_stage):
+            return jsonify({
+                "error": "That pipeline move is not allowed.",
+                "code": "invalid_stage_transition",
+                "allowed": next_stages(application.pipeline_stage),
+            }), 409
+        application.pipeline_stage = new_stage
     # Handle onboarding status update
     if "onboarded" in payload:
         if not isinstance(payload["onboarded"], bool):
@@ -527,10 +533,15 @@ def update_pipeline_stage(app_id):
     if not new_stage:
         return jsonify({"error": "pipeline_stage is required"}), 400
 
-    # Validate stage
-    valid_stages = ["applied", "screening", "interview_scheduled", "interview_completed", "offer_extended", "offer_accepted", "hired", "rejected"]
-    if new_stage not in valid_stages:
+    # Validate stage, then the move itself (the state machine is the table).
+    if new_stage not in STAGES:
         return jsonify({"error": "Invalid pipeline stage"}), 400
+    if not can_transition(application.pipeline_stage, new_stage):
+        return jsonify({
+            "error": "That pipeline move is not allowed.",
+            "code": "invalid_stage_transition",
+            "allowed": next_stages(application.pipeline_stage),
+        }), 409
 
     before = snapshot(application)
     application.pipeline_stage = new_stage
