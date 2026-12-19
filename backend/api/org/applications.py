@@ -187,25 +187,45 @@ def create_application():
     if getattr(post, "status", None) not in (None, "active", "open"):
         return jsonify({"error": "That job is not accepting applications"}), 400
 
-    # Check if user already applied
+    # One row per (candidate, job). A withdrawn application is reopened instead
+    # of refused forever, so history stays attached to the same record.
     existing = Application.query.filter_by(user_id=user_id, post_id=post_id).first()
     if existing:
-        return jsonify({"error": "already applied to this job"}), 400
-
-    application = Application(
-        user_id=user_id,
-        post_id=post_id,
-        cover_letter=payload.get("cover_letter"),
-        resume_url=payload.get("resume_url"),
-        pipeline_stage="applied"
-    )
-    db.session.add(application)
+        withdrawn = (
+            existing.status == "withdrawn"
+            or existing.pipeline_stage == "withdrawn"
+        )
+        if not withdrawn:
+            return jsonify({
+                "error": "already applied to this job",
+                "code": "already_applied",
+            }), 400
+        before = snapshot(existing)
+        existing.status = "pending"
+        existing.pipeline_stage = "applied"
+        existing.applied_at = datetime.utcnow()
+        record_transition(
+            existing, before, source="candidate", changed_by_user_id=user_id
+        )
+        application = existing
+    else:
+        application = Application(
+            user_id=user_id,
+            post_id=post_id,
+            cover_letter=payload.get("cover_letter"),
+            resume_url=payload.get("resume_url"),
+            pipeline_stage="applied"
+        )
+        db.session.add(application)
     try:
         db.session.commit()
     except IntegrityError:
         # Lost the race against another submit (double click, two tabs).
         db.session.rollback()
-        return jsonify({"error": "already applied to this job"}), 400
+        return jsonify({
+            "error": "already applied to this job",
+            "code": "already_applied",
+        }), 400
 
     # Application counts on job cards must refresh + per-user dashboard cache
     invalidate_job_cache(application.post_id)
