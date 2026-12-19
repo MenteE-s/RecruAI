@@ -110,6 +110,14 @@ class S3Storage:
         self._s3().delete_object(Bucket=self.bucket, Key=relative_path)
         return True
 
+    def signed_url(self, relative_path, expires_in=300):
+        """Short-lived GET URL for a private object (recordings, resumes)."""
+        return self._s3().generate_presigned_url(
+            "get_object",
+            Params={"Bucket": self.bucket, "Key": relative_path},
+            ExpiresIn=int(expires_in),
+        )
+
     def public_url(self, relative_path):
         if self.public_base_url:
             return f"{self.public_base_url}/{relative_path}"

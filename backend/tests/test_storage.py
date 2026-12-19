@@ -92,6 +92,17 @@ def test_s3_storage_falls_back_to_presigned_urls():
     assert storage.public_url("x.webp").startswith("https://signed.example/x.webp")
 
 
+def test_s3_storage_signs_private_urls():
+    """The signed-file route calls storage.signed_url for private uploads."""
+    storage = S3Storage(bucket="bucket")
+    storage._client = FakeS3()
+
+    url = storage.signed_url("recordings/call.mp4", 300)
+
+    assert url.startswith("https://signed.example/recordings/call.mp4")
+    assert "op=get_object" in url
+
+
 def test_s3_requires_a_bucket():
     with pytest.raises(ValueError):
         S3Storage(bucket="")
