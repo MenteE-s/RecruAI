@@ -216,7 +216,7 @@ const ScheduleInterviewModal = ({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="interview-candidate" className="block text-sm font-medium text-gray-700 mb-1">
               Candidate
             </label>
             <div className="relative">
@@ -239,6 +239,7 @@ const ScheduleInterviewModal = ({
               ) : (
                 <>
                   <input
+                    id="interview-candidate"
                     type="text"
                     value={candidateSearch}
                     onChange={(e) => { setCandidateSearch(e.target.value); setShowCandidateDropdown(true); }}
@@ -292,10 +293,11 @@ const ScheduleInterviewModal = ({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="interview-post" className="block text-sm font-medium text-gray-700 mb-1">
               Job Post
             </label>
             <select
+              id="interview-post"
               value={formData.post_id}
               onChange={(e) =>
                 setFormData({ ...formData, post_id: e.target.value })
@@ -312,10 +314,11 @@ const ScheduleInterviewModal = ({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="interview-type" className="block text-sm font-medium text-gray-700 mb-1">
               Interview Type
             </label>
             <select
+              id="interview-type"
               value={formData.interview_type}
               onChange={(e) =>
                 setFormData({ ...formData, interview_type: e.target.value })
@@ -333,10 +336,11 @@ const ScheduleInterviewModal = ({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="interview-duration" className="block text-sm font-medium text-gray-700 mb-1">
               Duration (minutes)
             </label>
             <input
+              id="interview-duration"
               type="number"
               value={formData.duration_minutes}
               onChange={(e) =>
@@ -353,10 +357,11 @@ const ScheduleInterviewModal = ({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="interview-scheduled" className="block text-sm font-medium text-gray-700 mb-1">
               Scheduled Date & Time
             </label>
             <input
+              id="interview-scheduled"
               type="datetime-local"
               value={formData.scheduled_at}
               onChange={(e) =>
@@ -370,9 +375,9 @@ const ScheduleInterviewModal = ({
 
         {/* AI Agent Selection */}
         <div className="mt-6">
-          <label className="block text-sm font-medium text-gray-700 mb-3">
+          <p className="block text-sm font-medium text-gray-700 mb-3">
             AI Interview Agent (Optional)
-          </label>
+          </p>
 
           {recommendedAgents.length > 0 && (
             <div className="mb-4">
@@ -408,6 +413,7 @@ const ScheduleInterviewModal = ({
                       </div>
                       <input
                         type="radio"
+                        aria-label={`Use ${agent.agent_name} as AI agent`}
                         name="ai_agent"
                         value={agent.agent_id}
                         checked={formData.ai_agent_id === agent.agent_id}
@@ -427,10 +433,11 @@ const ScheduleInterviewModal = ({
           )}
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="interview-agent" className="block text-sm font-medium text-gray-700 mb-1">
               Select AI Agent
             </label>
             <select
+              id="interview-agent"
               value={formData.ai_agent_id}
               onChange={(e) =>
                 setFormData({ ...formData, ai_agent_id: e.target.value })
