@@ -347,7 +347,11 @@ def list_post_applications(post_id):
 @api_bp.route("/applications/<int:app_id>", methods=["PUT"])
 @jwt_required()
 def update_application_status(app_id):
-    application = db.get_or_404(Application, app_id)
+    # Lock the row: two recruiters moving the same card must not each validate
+    # against the same stale stage and then overwrite one another.
+    application = db.session.get(Application, app_id, with_for_update=True)
+    if not application:
+        return jsonify({"error": "Application not found"}), 404
     if not _can_manage_post(_current_user(), application.post):
         return jsonify({"error": "Forbidden for this organization"}), 403
     before = snapshot(application)
@@ -373,21 +377,24 @@ def update_application_status(app_id):
         if not isinstance(payload["onboarded"], bool):
             return jsonify({"error": "onboarded must be true or false"}), 400
         application.onboarded = payload["onboarded"]
-    record_transition(
+    history = record_transition(
         application, before, source="org", changed_by_user_id=_current_user().id
     )
+    # One event per real transition, queued in the same transaction as the
+    # change: the outbox worker delivers it, so a Kafka blip cannot lose it.
+    if history is not None:
+        from ...utils.outbox import enqueue_kafka_event
+
+        enqueue_kafka_event('application_updated', {
+            'application_id': application.id,
+            'user_id': application.user_id,
+            'post_id': application.post_id,
+            'status': application.status,
+            'pipeline_stage': application.pipeline_stage,
+            'updated_at': utc_now_iso()
+        })
     db.session.commit()
-    
-    # Emit Kafka event for application status/stage update
-    kafka.emit_event('application_updated', {
-        'application_id': application.id,
-        'user_id': application.user_id,
-        'post_id': application.post_id,
-        'status': application.status,
-        'pipeline_stage': application.pipeline_stage,
-        'updated_at': utc_now_iso()
-    })
-    
+
     return jsonify(application.to_dict()), 200
 
 
@@ -396,11 +403,22 @@ def update_application_status(app_id):
 def mark_application_onboarded(app_id):
     """Mark an application as onboarded"""
     from datetime import datetime
-    application = db.get_or_404(Application, app_id)
+    application = db.session.get(Application, app_id, with_for_update=True)
+    if not application:
+        return jsonify({"error": "Application not found"}), 404
     if not _can_manage_post(_current_user(), application.post):
         return jsonify({"error": "Forbidden for this organization"}), 403
-    application.onboarded = True
+    # Onboarding is the transition into hired; it may not jump the pipeline
+    # (a rejected application must not become an employee).
+    if not can_transition(application.pipeline_stage, "hired"):
+        return jsonify({
+            "error": "That pipeline move is not allowed.",
+            "code": "invalid_stage_transition",
+            "allowed": next_stages(application.pipeline_stage),
+        }), 409
+    # Snapshot first, or the history records the state after the change.
     before = snapshot(application)
+    application.onboarded = True
     application.pipeline_stage = "hired"  # Update pipeline stage to hired when onboarded
     
     # Check if team member already exists
@@ -419,9 +437,20 @@ def mark_application_onboarded(app_id):
         )
         db.session.add(team_member)
     
-    record_transition(
+    history = record_transition(
         application, before, source="org", changed_by_user_id=_current_user().id
     )
+    if history is not None:
+        from ...utils.outbox import enqueue_kafka_event
+
+        enqueue_kafka_event('application_updated', {
+            'application_id': application.id,
+            'user_id': application.user_id,
+            'post_id': application.post_id,
+            'status': application.status,
+            'pipeline_stage': application.pipeline_stage,
+            'updated_at': utc_now_iso()
+        })
     db.session.commit()
     if not existing_team_member:
         invalidate_membership_caches(application.user_id, application.post.organization_id)
@@ -524,7 +553,9 @@ def get_pipeline_data(org_id):
 @jwt_required()
 def update_pipeline_stage(app_id):
     """Update pipeline stage for an application"""
-    application = db.get_or_404(Application, app_id)
+    application = db.session.get(Application, app_id, with_for_update=True)
+    if not application:
+        return jsonify({"error": "Application not found"}), 404
     if not _can_manage_post(_current_user(), application.post):
         return jsonify({"error": "Forbidden for this organization"}), 403
     payload = request.get_json(silent=True) or {}
@@ -545,9 +576,20 @@ def update_pipeline_stage(app_id):
 
     before = snapshot(application)
     application.pipeline_stage = new_stage
-    record_transition(
+    history = record_transition(
         application, before, source="org", changed_by_user_id=_current_user().id
     )
+    if history is not None:
+        from ...utils.outbox import enqueue_kafka_event
+
+        enqueue_kafka_event('application_updated', {
+            'application_id': application.id,
+            'user_id': application.user_id,
+            'post_id': application.post_id,
+            'status': application.status,
+            'pipeline_stage': application.pipeline_stage,
+            'updated_at': utc_now_iso()
+        })
     db.session.commit()
 
     return jsonify(application.to_dict()), 200

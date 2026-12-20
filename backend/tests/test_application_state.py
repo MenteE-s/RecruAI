@@ -3,7 +3,13 @@
 import pytest
 
 from backend.extensions import db
-from backend.models import Application, Post
+from backend.models import (
+    Application,
+    ApplicationStageHistory,
+    OutboxEvent,
+    Post,
+    TeamMember,
+)
 from backend.utils.application_state import (
     ALLOWED_TRANSITIONS,
     HIRED,
@@ -113,3 +119,110 @@ def test_pipeline_route_uses_the_same_table(
 
     assert response.status_code == 409
     assert response.get_json()["code"] == "invalid_stage_transition"
+
+
+def _updated_events():
+    return [
+        event
+        for event in OutboxEvent.query.all()
+        if (event.payload or {}).get("event_type") == "application_updated"
+    ]
+
+
+def test_a_real_move_enqueues_exactly_one_event(
+    client, auth_headers, make_org, make_user, make_member
+):
+    staff, application = _setup(make_org, make_user, make_member)
+
+    response = client.put(
+        f"/api/applications/{application.id}",
+        json={"pipeline_stage": "screening"},
+        headers=auth_headers(staff),
+    )
+
+    assert response.status_code == 200
+    events = _updated_events()
+    assert len(events) == 1
+    data = events[0].payload["data"]
+    assert data["application_id"] == application.id
+    assert data["pipeline_stage"] == "screening"
+
+
+def test_a_refused_move_enqueues_no_event(
+    client, auth_headers, make_org, make_user, make_member
+):
+    staff, application = _setup(make_org, make_user, make_member)
+
+    response = client.put(
+        f"/api/applications/{application.id}",
+        json={"pipeline_stage": "hired"},
+        headers=auth_headers(staff),
+    )
+
+    assert response.status_code == 409
+    assert _updated_events() == []
+
+
+def test_the_pipeline_route_enqueues_one_event(
+    client, auth_headers, make_org, make_user, make_member
+):
+    staff, application = _setup(make_org, make_user, make_member)
+
+    response = client.put(
+        f"/api/pipeline/application/{application.id}/stage",
+        json={"pipeline_stage": "screening"},
+        headers=auth_headers(staff),
+    )
+
+    assert response.status_code == 200
+    assert len(_updated_events()) == 1
+
+
+def test_onboarding_cannot_jump_the_pipeline(
+    client, auth_headers, make_org, make_user, make_member
+):
+    staff, application = _setup(make_org, make_user, make_member)
+    candidate_id = application.user_id
+
+    response = client.post(
+        f"/api/applications/{application.id}/onboard",
+        headers=auth_headers(staff),
+    )
+
+    assert response.status_code == 409
+    assert response.get_json()["code"] == "invalid_stage_transition"
+    db.session.expire_all()
+    unchanged = db.session.get(Application, application.id)
+    assert unchanged.pipeline_stage == "applied"
+    assert not unchanged.onboarded
+    assert TeamMember.query.filter_by(user_id=candidate_id).count() == 0
+    assert _updated_events() == []
+
+
+def test_onboarding_from_an_accepted_offer_hires_and_records_history(
+    client, auth_headers, make_org, make_user, make_member
+):
+    staff, application = _setup(make_org, make_user, make_member)
+    application.pipeline_stage = "offer_accepted"
+    db.session.commit()
+
+    response = client.post(
+        f"/api/applications/{application.id}/onboard",
+        headers=auth_headers(staff),
+    )
+
+    assert response.status_code == 200
+    db.session.expire_all()
+    hired = db.session.get(Application, application.id)
+    assert hired.pipeline_stage == "hired"
+    assert hired.onboarded is True
+    assert TeamMember.query.filter_by(user_id=hired.user_id).count() == 1
+    history = (
+        ApplicationStageHistory.query
+        .filter_by(application_id=application.id)
+        .order_by(ApplicationStageHistory.id.desc())
+        .first()
+    )
+    assert history.from_stage == "offer_accepted"
+    assert history.to_stage == "hired"
+    assert len(_updated_events()) == 1
