@@ -27,6 +27,8 @@ export function ThemeProvider({ children }) {
 
   useEffect(() => {
     if (theme !== "system") return;
+    // jsdom has no matchMedia; tests that render the app should not crash.
+    if (typeof window.matchMedia !== "function") return;
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const apply = () => document.documentElement.classList.toggle("dark", mq.matches);
     apply();
