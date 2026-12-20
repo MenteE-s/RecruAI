@@ -22,6 +22,15 @@ CORPUS = json.loads(
     ).read_text(encoding="utf-8")
 )
 
+REVIEW_CORPUS = json.loads(
+    (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "evals"
+        / "corpora"
+        / "mock_review.json"
+    ).read_text(encoding="utf-8")
+)
+
 
 def _subject(case):
     return score_cv(case["cv_text"], case.get("job_description"))
@@ -103,3 +112,33 @@ def test_content_hash_is_canonical():
     assert content_hash({"b": 1, "a": 2}) == content_hash({"a": 2, "b": 1})
     assert content_hash("x") != content_hash("y")
     assert content_hash("v1", {"a": 1}) != content_hash("v2", {"a": 1})
+
+
+def test_mock_review_corpus_passes_with_recorded_outputs():
+    from backend.evals.subjects import mock_review_subject
+
+    run = run_corpus(
+        REVIEW_CORPUS, mock_review_subject, version=PROMPT_VERSIONS["mock_review"]
+    )
+
+    failures = {row["id"]: row["failures"] for row in run["cases"] if not row["passed"]}
+    assert failures == {}
+    assert run["metrics"]["pass_rate"] == 1.0
+
+
+def test_the_review_subject_uses_the_live_generator_when_given_one():
+    from backend.evals.subjects import mock_review_subject
+
+    case = REVIEW_CORPUS[0]
+    recorded = mock_review_subject(case)
+    live = mock_review_subject(
+        case, generate=lambda prompt: json.dumps(case["model_output"])
+    )
+
+    assert live == recorded
+    # The prompt really is built from the transcript (not just the output).
+    seen = {}
+    mock_review_subject(
+        case, generate=lambda prompt: seen.setdefault("prompt", prompt) or "{}"
+    )
+    assert "UNTRUSTED_DATA_BEGIN" in seen["prompt"]

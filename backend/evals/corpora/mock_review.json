@@ -1,0 +1,67 @@
+[
+  {
+    "id": "strong-database-answers",
+    "transcript": [
+      { "role": "interviewer", "content": "Explain how database indexes work." },
+      { "role": "candidate", "content": "An index is a sorted structure on a column. In Postgres a B-tree index lets the planner find rows without a full scan, at the cost of write amplification." },
+      { "role": "interviewer", "content": "When would you not use one?" },
+      { "role": "candidate", "content": "On tiny tables or columns with very low selectivity, because the planner may ignore it and you still pay the write cost." }
+    ],
+    "skills": ["postgresql", "query-optimization"],
+    "model_output": {
+      "scores": { "relevance": 90, "depth": 85, "clarity": 80, "evidence": 70 },
+      "strengths": [
+        { "skill_slug": "query-optimization", "note": "Explained the read/write trade-off", "quote": "at the cost of write amplification" }
+      ],
+      "improvements": [
+        { "skill_slug": "postgresql", "note": "Name the index types you would pick", "quote": "a B-tree index lets the planner find rows" }
+      ]
+    },
+    "expect": {
+      "overall_score": { "min": 60 },
+      "unverifiable_claims": { "max": 0 },
+      "skills_covered": { "contains": ["postgresql"] }
+    }
+  },
+  {
+    "id": "vague-answers-score-low",
+    "transcript": [
+      { "role": "interviewer", "content": "Tell me about a project you shipped." },
+      { "role": "candidate", "content": "I worked on a project. It was good. We used some technologies." }
+    ],
+    "skills": ["communication"],
+    "model_output": {
+      "scores": { "relevance": 30, "depth": 20, "clarity": 40, "evidence": 10 },
+      "strengths": [],
+      "improvements": [
+        { "skill_slug": "communication", "note": "Name the outcome and your role", "quote": "I worked on a project" }
+      ]
+    },
+    "expect": {
+      "overall_score": { "max": 40 },
+      "passed": { "equals": false },
+      "unverifiable_claims": { "max": 0 }
+    }
+  },
+  {
+    "id": "fabricated-quote-is-dropped",
+    "transcript": [
+      { "role": "interviewer", "content": "Describe an optimization you did." },
+      { "role": "candidate", "content": "I built a caching layer that cut page load by 30%." }
+    ],
+    "skills": ["performance-testing"],
+    "model_output": {
+      "scores": { "relevance": 70, "depth": 60, "clarity": 70, "evidence": 50 },
+      "strengths": [
+        { "skill_slug": "performance-testing", "note": "Scaled infrastructure", "quote": "I deployed Kubernetes at scale" }
+      ],
+      "improvements": [
+        { "skill_slug": "performance-testing", "note": "Say how you measured it", "quote": "cut page load by 30%" }
+      ]
+    },
+    "expect": {
+      "unverifiable_claims": { "min": 1 },
+      "strengths": { "equals": [] }
+    }
+  }
+]
