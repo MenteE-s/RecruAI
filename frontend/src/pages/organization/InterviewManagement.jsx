@@ -185,10 +185,11 @@ const ScheduleInterviewModal = ({
       <form onSubmit={handleSubmit}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="interview-title" className="block text-sm font-medium text-gray-700 mb-1">
               Interview Title
             </label>
             <input
+              id="interview-title"
               type="text"
               value={formData.title}
               onChange={(e) =>
@@ -201,10 +202,11 @@ const ScheduleInterviewModal = ({
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="interview-description" className="block text-sm font-medium text-gray-700 mb-1">
               Description
             </label>
             <textarea
+              id="interview-description"
               value={formData.description}
               onChange={(e) =>
                 setFormData({ ...formData, description: e.target.value })
@@ -533,9 +535,9 @@ const MakeDecisionModal = ({ isOpen, onClose, onSave, saving, interview }) => {
       <form onSubmit={handleSubmit}>
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-3">
+            <p className="block text-sm font-medium text-gray-700 mb-3">
               Decision *
-            </label>
+            </p>
             <div className="space-y-2">
               {decisionOptions.map((option) => (
                 <label
@@ -562,10 +564,11 @@ const MakeDecisionModal = ({ isOpen, onClose, onSave, saving, interview }) => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="decision-rating" className="block text-sm font-medium text-gray-700 mb-1">
               Rating (1-5 stars)
             </label>
             <select
+              id="decision-rating"
               value={rating}
               onChange={(e) => setRating(e.target.value)}
               className="w-full p-2 border rounded focus:ring-2 focus:ring-blue-500"
@@ -580,10 +583,11 @@ const MakeDecisionModal = ({ isOpen, onClose, onSave, saving, interview }) => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="decision-feedback" className="block text-sm font-medium text-gray-700 mb-1">
               Feedback & Notes
             </label>
             <textarea
+              id="decision-feedback"
               value={feedback}
               onChange={(e) => setFeedback(e.target.value)}
               className="w-full p-2 border rounded resize-none focus:ring-2 focus:ring-blue-500"
@@ -880,10 +884,11 @@ const EditInterviewModal = ({ isOpen, onClose, onSave, saving, interview }) => {
       <form onSubmit={handleSubmit}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="edit-title" className="block text-sm font-medium text-gray-700 mb-1">
               Interview Title
             </label>
             <input
+              id="edit-title"
               type="text"
               value={formData.title}
               onChange={(e) =>
@@ -895,10 +900,11 @@ const EditInterviewModal = ({ isOpen, onClose, onSave, saving, interview }) => {
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="edit-description" className="block text-sm font-medium text-gray-700 mb-1">
               Description
             </label>
             <textarea
+              id="edit-description"
               value={formData.description}
               onChange={(e) =>
                 setFormData({ ...formData, description: e.target.value })
@@ -909,10 +915,11 @@ const EditInterviewModal = ({ isOpen, onClose, onSave, saving, interview }) => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="edit-type" className="block text-sm font-medium text-gray-700 mb-1">
               Interview Type
             </label>
             <select
+              id="edit-type"
               value={formData.interview_type}
               onChange={(e) =>
                 setFormData({ ...formData, interview_type: e.target.value })
@@ -933,10 +940,11 @@ const EditInterviewModal = ({ isOpen, onClose, onSave, saving, interview }) => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="edit-duration" className="block text-sm font-medium text-gray-700 mb-1">
               Duration (minutes)
             </label>
             <input
+              id="edit-duration"
               type="number"
               value={formData.duration_minutes}
               onChange={(e) =>
@@ -953,10 +961,11 @@ const EditInterviewModal = ({ isOpen, onClose, onSave, saving, interview }) => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="edit-scheduled" className="block text-sm font-medium text-gray-700 mb-1">
               Scheduled Date & Time
             </label>
             <input
+              id="edit-scheduled"
               type="datetime-local"
               value={formData.scheduled_at}
               onChange={(e) =>
@@ -968,10 +977,11 @@ const EditInterviewModal = ({ isOpen, onClose, onSave, saving, interview }) => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="edit-location" className="block text-sm font-medium text-gray-700 mb-1">
               Location
             </label>
             <input
+              id="edit-location"
               type="text"
               value={formData.location}
               onChange={(e) =>
@@ -983,10 +993,11 @@ const EditInterviewModal = ({ isOpen, onClose, onSave, saving, interview }) => {
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="edit-meeting-link" className="block text-sm font-medium text-gray-700 mb-1">
               Meeting Link
             </label>
             <input
+              id="edit-meeting-link"
               type="url"
               value={formData.meeting_link}
               onChange={(e) =>
@@ -1810,10 +1821,11 @@ export default function InterviewManagement() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
           {/* Search Filter */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="filter-search" className="block text-sm font-medium text-gray-700 mb-1">
               Search
             </label>
             <input
+              id="filter-search"
               type="text"
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
@@ -1824,10 +1836,11 @@ export default function InterviewManagement() {
 
           {/* Status Filter */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="filter-status" className="block text-sm font-medium text-gray-700 mb-1">
               Status
             </label>
             <select
+              id="filter-status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="w-full p-2 border rounded focus:ring-2 focus:ring-blue-500"
@@ -1843,10 +1856,11 @@ export default function InterviewManagement() {
 
           {/* Decision Filter */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="filter-decision" className="block text-sm font-medium text-gray-700 mb-1">
               Decision
             </label>
             <select
+              id="filter-decision"
               value={decisionFilter}
               onChange={(e) => setDecisionFilter(e.target.value)}
               className="w-full p-2 border rounded focus:ring-2 focus:ring-blue-500"
@@ -1862,9 +1876,9 @@ export default function InterviewManagement() {
 
           {/* Bulk Actions */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <p className="block text-sm font-medium text-gray-700 mb-1">
               Actions
-            </label>
+            </p>
             <div className="flex space-x-2">
               <button
                 onClick={handleBulkDelete}
