@@ -156,6 +156,23 @@ def resume_data(user):
     }
 
 
+def resume_text(resume):
+    """Flatten the resume structure to plain text (for scoring or search)."""
+    lines = [
+        resume.get("name") or "",
+        resume.get("headline") or "",
+        " | ".join(resume.get("contact") or []),
+    ]
+    for section in resume.get("sections") or []:
+        lines.append(section.get("title") or "")
+        for entry in section.get("entries") or []:
+            for key in ("heading", "meta", "detail"):
+                if entry.get(key):
+                    lines.append(str(entry[key]))
+            lines.extend(str(bullet) for bullet in entry.get("bullets") or [])
+    return "\n".join(line for line in lines if line)
+
+
 @api_bp.route("/resume/preview", methods=["GET"])
 @jwt_required()
 def preview_resume():

@@ -20,6 +20,9 @@ export default function ResumeBuilder() {
   const [exporting, setExporting] = useState(false);
   const [savingVersion, setSavingVersion] = useState(false);
   const [snapshots, setSnapshots] = useState([]);
+  const [score, setScore] = useState(null);
+  const [scoring, setScoring] = useState(false);
+  const [jobDescription, setJobDescription] = useState("");
   const { showToast } = useToast();
 
   const loadSnapshots = useCallback(async () => {
@@ -104,6 +107,26 @@ export default function ResumeBuilder() {
         type: "error",
         position: "side",
       });
+    }
+  }
+
+  async function scoreResume() {
+    setScoring(true);
+    try {
+      // No cv_text: the backend scores the current profile.
+      setScore(
+        await api.post("/api/cv/score", {
+          job_description: jobDescription.trim() || undefined,
+        })
+      );
+    } catch (err) {
+      showToast({
+        message: err.message || "Could not score your resume",
+        type: "error",
+        position: "side",
+      });
+    } finally {
+      setScoring(false);
     }
   }
 
@@ -204,6 +227,48 @@ export default function ResumeBuilder() {
               <button onClick={exportPdf} disabled={exporting} className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-gray-900 text-white text-sm font-medium hover:bg-black disabled:opacity-60"><FiDownload className="w-4 h-4" /> {exporting ? "Exporting…" : "PDF"}</button>
               <button className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-white border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50">Share link</button>
             </div>
+          </div>
+
+          <div className="bg-white border border-gray-200 p-6">
+            <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2"><FiZap className="w-4 h-4 text-gray-500" /> CV score</h3>
+            <p className="text-xs text-gray-500 mt-1">Deterministic ATS-style check: sections, skills, evidence, contact and readability. Same input, same score.</p>
+            <label htmlFor="cv-score-jd" className="mt-3 block text-xs font-medium text-gray-600">Match against a job description (optional)</label>
+            <textarea
+              id="cv-score-jd"
+              value={jobDescription}
+              onChange={(e) => setJobDescription(e.target.value)}
+              rows={3}
+              placeholder="Paste the job description to see missing skills..."
+              className="mt-1 w-full border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
+            />
+            <button onClick={scoreResume} disabled={scoring} className="mt-3 w-full inline-flex items-center justify-center gap-1.5 bg-gray-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-60">
+              {scoring ? "Scoring…" : "Score my resume"}
+            </button>
+
+            {score && (
+              <div className="mt-4 border-t border-gray-100 pt-4">
+                <p className="flex items-baseline gap-1">
+                  <span className="text-3xl font-bold text-gray-900">{score.overall_score}</span>
+                  <span className="text-xs text-gray-400">/ 100</span>
+                </p>
+                <ul className="mt-3 space-y-2">
+                  {Object.entries(score.components || {}).map(([name, part]) => (
+                    <li key={name}>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-medium text-gray-700">{name.replace(/_/g, " ")}</span>
+                        <span className="text-gray-400">{part.points} / {part.max}</span>
+                      </div>
+                      <div className="mt-1 h-1.5 bg-gray-100">
+                        <div className="h-1.5 bg-blue-600" style={{ width: `${Math.round((part.points / part.max) * 100)}%` }} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {score.job_match?.missing?.length > 0 && (
+                  <p className="mt-3 text-xs text-amber-700">Missing skills: {score.job_match.missing.join(", ")}</p>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="bg-white border border-gray-200 p-6">
