@@ -6,8 +6,8 @@
 ## 0. Golden rules (non-negotiable)
 
 1. **Do not push until Sania explicitly asks.** Commit locally if needed, never `git push`.
-2. **Never push to `main`, a production branch or a production tag.** Production deploys
-   from `main` through CI after manual approval; an agent must never trigger that. Work
+2. **Never push to `production` or a production tag.** Production deploys from
+   `production` through CI after manual approval; an agent must never trigger that. Work
    on a feature branch and target `underdev`.
 3. **Never add another AI as co-author** of a commit or PR (no `Co-authored-by` naming an
    AI, no AI in the author field). The author is Sania only.
@@ -36,7 +36,7 @@
   after manual approval). Create a feature branch off `underdev` for non-trivial work.
 - **Before every push:** sync with `underdev` (fetch + merge it into your branch), and
   run the full backend suite (`pytest tests`). Never push on a red suite, and never
-  push to `main`/`production`.
+  push to `production`.
 - Never commit `.env` files, keys, dumps, uploads, or `node_modules`.
 - Keep migrations to **exactly one head**; CI enforces it
   (`scripts/check-migration-head.sh`).
