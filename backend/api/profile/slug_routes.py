@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from .. import api_bp
 from ...extensions import db
-from ...models import User
+from ...models import ProfileSlugHistory, User
 from ...utils.security import sanitize_input, log_security_event
 from ...utils.timezone_utils import utc_iso
 from ...utils.slug import (
@@ -105,6 +105,11 @@ def get_public_profile_by_slug(slug):
             .first()
         )
     if not user:
+        # A retired handle still points at its owner so old shared links work.
+        retired = ProfileSlugHistory.query.filter_by(slug=clean).first()
+        owner = db.session.get(User, retired.user_id) if retired else None
+        if owner and owner.profile_slug:
+            return jsonify({"redirect_slug": owner.profile_slug}), 200
         return jsonify({"error": "Not found"}), 404
 
     # Privacy: a person's public profile must not disclose which company pages
@@ -153,9 +158,23 @@ def update_my_profile_slug():
     if slug_taken(requested, User, exclude_user_id=me.id):
         return jsonify({"error": "That name is already taken."}), 409
 
+    # A retired handle belongs to its previous owner forever: reclaiming it
+    # yourself is fine, claiming someone else's would hijack their old links.
+    history = ProfileSlugHistory.query.filter_by(slug=requested).first()
+    if history and history.user_id != me.id:
+        return jsonify({"error": "That name is already taken."}), 409
+
     previous = me.profile_slug
     me.profile_slug = requested
+    if history is not None:
+        db.session.delete(history)
     try:
+        if (
+            previous
+            and previous != requested
+            and not ProfileSlugHistory.query.filter_by(slug=previous).first()
+        ):
+            db.session.add(ProfileSlugHistory(user_id=me.id, slug=previous))
         db.session.commit()
     except Exception:
         # Lost the race against a concurrent claim; the unique index caught it.
@@ -177,7 +196,14 @@ def regenerate_my_profile_slug():
         return jsonify({"error": "User not found"}), 404
 
     try:
+        previous = me.profile_slug
         me.profile_slug = generate_unique_slug(User, exclude_user_id=me.id)
+        if (
+            previous
+            and previous != me.profile_slug
+            and not ProfileSlugHistory.query.filter_by(slug=previous).first()
+        ):
+            db.session.add(ProfileSlugHistory(user_id=me.id, slug=previous))
         db.session.commit()
     except RuntimeError:
         db.session.rollback()

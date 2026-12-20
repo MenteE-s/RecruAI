@@ -8,7 +8,7 @@
 // three-query endpoint and out-of-order responses repaint the list randomly.
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { getUploadUrl, orgPath, postPath, personPath } from "../../utils/auth";
+import { getUploadVariantUrl, orgPath, postPath, personPath } from "../../utils/auth";
 import { api } from "../../utils/apiClient";
 import {
   FiSearch, FiX, FiFileText, FiArrowRight, FiCornerDownLeft,
@@ -66,7 +66,7 @@ function subtitleFor(kind, item) {
 function Avatar({ kind, item }) {
   // People and companies name their image field differently.
   const image = kind === "person" ? item.profile_picture : item.profile_image;
-  const url = image ? getUploadUrl(image) : null;
+  const url = image ? getUploadVariantUrl(image, 128) : null;
   if (url) {
     return <img src={url} alt="" className="w-7 h-7 rounded-full object-cover border border-gray-200 shrink-0" />;
   }

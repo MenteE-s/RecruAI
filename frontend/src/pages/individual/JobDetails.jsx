@@ -51,10 +51,17 @@ export default function JobDetails() {
 
   useEffect(() => {
     fetchJobDetails();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug]);
+
+  // These need the job id, so they cannot run on mount with the fetch above
+  // (job is still null then - the checks used to silently do nothing).
+  useEffect(() => {
+    if (!job?.id) return;
     checkSavedStatus();
     checkAppliedStatus();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug]);
+  }, [job?.id]);
 
   useEffect(() => {
     if (job) {
@@ -114,9 +121,13 @@ export default function JobDetails() {
         `/api/applications/user/${userId}?post_id=${job?.id}`
       );
       const applications = data.data || data;
-      setApplied(
-        Array.isArray(applications) ? applications.length > 0 : false
-      );
+      // A withdrawn application is reopenable, so it must not show "Applied".
+      const active = Array.isArray(applications)
+        ? applications.filter(
+            (a) => a.status !== "withdrawn" && a.pipeline_stage !== "withdrawn"
+          )
+        : [];
+      setApplied(active.length > 0);
     } catch (error) {
       console.error("Error checking applied status:", error);
     }
@@ -194,8 +205,13 @@ export default function JobDetails() {
       });
     } catch (error) {
       console.error("Error applying to job:", error);
+      if (error.code === "already_applied") {
+        // Server says a live application exists: reflect it, don't retry.
+        setApplied(true);
+        setShowApplyConfirm(false);
+      }
       showToast({
-        message: "Failed to submit application",
+        message: error.message || "Failed to submit application",
         type: "error",
       });
     } finally {

@@ -8,6 +8,7 @@ from typing import List, Dict, Any, Optional
 
 from backend.ai_providers import get_ai_provider_manager
 from backend.utils.ai_budget import AIBudgetError
+from backend.utils.prompt_safety import UNTRUSTED_GUARD, redact_pii, wrap_untrusted
 from ..config import RecommendationConfig
 
 
@@ -42,11 +43,13 @@ class RecommendationGenerator:
         Based on the following profile and job posting, explain why this candidate would be a good match.
         Provide a concise explanation focusing on key matching skills, experience, and qualifications.
 
+        {UNTRUSTED_GUARD}
+
         Profile:
-        {profile_data.get('profile_content', '')}
+        {wrap_untrusted(redact_pii(profile_data.get('profile_content', '')), max_length=6000)}
 
         Job Posting:
-        {job_data.get('job_content', '')}
+        {wrap_untrusted(job_data.get('job_content', ''), max_length=6000)}
 
         Similarity Score: {similarity_score:.2f}
 
@@ -81,11 +84,13 @@ class RecommendationGenerator:
         Based on the following job posting and candidate profile, explain why this job would be a good fit for the candidate.
         Provide a concise explanation focusing on how the job aligns with their skills and experience.
 
+        {UNTRUSTED_GUARD}
+
         Job Posting:
-        {job_data.get('job_content', '')}
+        {wrap_untrusted(job_data.get('job_content', ''), max_length=6000)}
 
         Candidate Profile:
-        {profile_data.get('profile_content', '')}
+        {wrap_untrusted(redact_pii(profile_data.get('profile_content', '')), max_length=6000)}
 
         Similarity Score: {similarity_score:.2f}
 
@@ -120,13 +125,15 @@ class RecommendationGenerator:
         Based on the following AI agent profile and job posting, explain why this agent would be suitable for conducting interviews for this position.
         Focus on how the agent's expertise and interview style match the job requirements.
 
+        {UNTRUSTED_GUARD}
+
         AI Agent:
-        Name: {agent_data.get('agent_name', '')}
-        Industry: {agent_data.get('industry', '')}
-        Content: {agent_data.get('agent_content', '')}
+        Name: {wrap_untrusted(agent_data.get('agent_name', ''), max_length=200)}
+        Industry: {wrap_untrusted(agent_data.get('industry', ''), max_length=200)}
+        Content: {wrap_untrusted(agent_data.get('agent_content', ''), max_length=6000)}
 
         Job Posting:
-        {job_data.get('job_content', '')}
+        {wrap_untrusted(job_data.get('job_content', ''), max_length=6000)}
 
         Similarity Score: {similarity_score:.2f}
 
@@ -180,20 +187,6 @@ class RecommendationGenerator:
             agent_data, job_data, similarity_score, actor=actor
         )
 
-    @staticmethod
-    def _sanitize_profile_for_ai(profile_content: str) -> str:
-        """Strip personally identifiable information from profile content before sending to AI.
-        Keeps skills, experience levels, education fields, and project descriptions.
-        Removes names, emails, phone numbers, company names, and specific locations."""
-        import re
-        # Remove email addresses
-        text = re.sub(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b', '[EMAIL REMOVED]', profile_content)
-        # Remove phone numbers (various formats)
-        text = re.sub(r'\b(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b', '[PHONE REMOVED]', text)
-        # Remove URLs
-        text = re.sub(r'https?://\S+', '[URL REMOVED]', text)
-        return text
-
     def generate_search_explanation(
         self,
         query: str,
@@ -207,7 +200,7 @@ class RecommendationGenerator:
         """Generate AI explanation for a candidate search result.
         Only sanitized (PII-free) profile data is sent to the AI.
         Returns explanation, match_level, and matching_skills."""
-        sanitized = self._sanitize_profile_for_ai(profile_content)
+        sanitized = redact_pii(profile_content)
         # Truncate to avoid 413 Request Entity Too Large from Groq
         max_chars = 3000
         if len(sanitized) > max_chars:
@@ -220,10 +213,12 @@ IMPORTANT: Only mention skills that are explicitly present in the candidate prof
 
 PRIVACY RULE: Never mention names, emails, phone numbers, or any PII. If you see [EMAIL REMOVED] or [PHONE REMOVED], do not reference them.
 
-Search Query: {query}
+{UNTRUSTED_GUARD}
+
+Search Query: {wrap_untrusted(query, max_length=1000)}
 
 Candidate Profile (PII removed):
-{sanitized}
+{wrap_untrusted(sanitized, max_length=max_chars)}
 
 Skills Count: {skills_count}
 Experience Years: {experience_years}
@@ -297,7 +292,9 @@ Match level guidelines (judge by profile content, not external rules):
         prompt = f"""Rewrite this candidate search query into a detailed candidate requirements description.
 Expand abbreviations and infer related skills. Output only the description.
 
-Query: {query}
+{UNTRUSTED_GUARD}
+
+Query: {wrap_untrusted(query, max_length=1000)}
 
 Description:"""
         try:
@@ -321,7 +318,9 @@ Description:"""
         No personal data is involved - only the query text."""
         prompt = f"""Analyze this candidate search query and extract key requirements.
 
-Query: {query}
+{UNTRUSTED_GUARD}
+
+Query: {wrap_untrusted(query, max_length=1000)}
 
 Respond in JSON format:
 {{

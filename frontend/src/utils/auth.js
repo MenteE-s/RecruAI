@@ -269,6 +269,18 @@ export function getUploadUrl(relativePath) {
   return `${backendUrl}/${cleanPath}`;
 }
 
+// Widths the backend can generate and cache on demand.
+export const UPLOAD_VARIANT_WIDTHS = [128, 384, 1024];
+
+// Width-capped variant of an uploaded image. The backend resizes once and
+// caches the copy next to the original; an unsupported width falls back to the
+// original URL, so callers may pass any number safely.
+export function getUploadVariantUrl(relativePath, width) {
+  const base = getUploadUrl(relativePath);
+  if (!base || !UPLOAD_VARIANT_WIDTHS.includes(width)) return base;
+  return `${base}${base.includes("?") ? "&" : "?"}w=${width}`;
+}
+
 // Short-TTL in-memory cache for /api/auth/me to dedupe the 3-4x per-navigation
 // waterfall (AuthVerifier + ProtectedRoute + page-level fetch). Single-flight
 // so concurrent mounters share one network request. Backend also caches in Redis.

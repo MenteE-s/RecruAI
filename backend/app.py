@@ -3,7 +3,7 @@ import click
 from dotenv import load_dotenv
 import uuid
 
-from flask import Flask, current_app, g, jsonify, send_from_directory, request
+from flask import Flask, current_app, g, jsonify, redirect, send_from_directory, request
 
 # support running as a module (recommended) and as a script
 try:
@@ -55,6 +55,12 @@ def create_app(config_object: object | None = None):
 	dotenv_path = os.path.join(here, ".env")
 	if config_object is None:
 		load_dotenv(dotenv_path, override=True)
+
+	# Python's mimetypes table is OS-dependent and does not always know WebP;
+	# without this, re-encoded uploads are served as application/octet-stream.
+	import mimetypes
+
+	mimetypes.add_type("image/webp", ".webp")
 
 	app = Flask(__name__)
 	app.config.from_object(config_object or Config)
@@ -115,6 +121,12 @@ def create_app(config_object: object | None = None):
 	# initialize extensions
 	db.init_app(app)
 	migrate.init_app(app, db)
+
+	# J5: profile/job edits enqueue embedding refreshes in the same transaction
+	# (drained by the scheduler worker job "embedding_refresh").
+	from .utils.embedding_refresh import register_embedding_refresh_hooks
+
+	register_embedding_refresh_hooks()
 
 	# Register pgvector psycopg2 adapter so lists are sent as vector type in queries
 	from sqlalchemy import event
@@ -648,21 +660,44 @@ def create_app(config_object: object | None = None):
 	# served only through signed URLs at /api/files/<token>.
 	@app.route('/uploads/<path:filename>')
 	def uploaded_file(filename):
+		from .utils.storage import get_storage
 		from .utils.uploads import is_private
 		if is_private(filename):
 			return jsonify({"error": "not found"}), 404
+		storage = get_storage()
+
+		# Width-capped variant (?w=128): generated once and cached beside the
+		# original. Any failure falls back to the original rather than a 500.
+		width = request.args.get("w", type=int)
+		if width is not None:
+			from .utils.image_variants import ensure_variant
+			try:
+				filename = ensure_variant(filename, width)
+			except Exception:  # noqa: BLE001 - variant is an optimization
+				pass
+
+		if storage.name != "local":
+			# The bucket serves the bytes; this app only vouches for publicness.
+			return redirect(storage.public_url(filename))
 		resp = send_from_directory(os.path.join(here, 'uploads'), filename)
 		resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+		# Opaque UUID names never change content, and variants are derived from
+		# them, so both can be cached forever.
+		resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
 		return resp
 
 	# Short-lived signed access to private uploads (recordings, resumes).
 	@app.route('/api/files/<path:token>')
 	def signed_file(token):
+		from .utils.storage import get_storage
 		from .utils.uploads import UPLOAD_ROOT, verify_file_token
 		try:
 			relative_path = verify_file_token(token)
 		except ValueError:
 			return jsonify({"error": "This file link is invalid or has expired."}), 404
+		storage = get_storage()
+		if storage.name != "local":
+			return redirect(storage.signed_url(relative_path, 300))
 		resp = send_from_directory(str(UPLOAD_ROOT), relative_path, conditional=True)
 		resp.headers.setdefault("X-Content-Type-Options", "nosniff")
 		resp.headers["Cache-Control"] = "private, max-age=300"
