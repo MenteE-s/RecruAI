@@ -1,7 +1,46 @@
+import { useState } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
+import { useToast } from "../../components/ui/ToastContext";
+import { api } from "../../utils/apiClient";
 import { FiFileText, FiLayout, FiZap, FiCheckCircle, FiEye, FiDownload, FiPlus, FiArrowRight } from "react-icons/fi";
 
 export default function ResumeBuilder() {
+  const [exporting, setExporting] = useState(false);
+  const { showToast } = useToast();
+
+  async function exportPdf() {
+    setExporting(true);
+    try {
+      // raw: the response is the PDF itself, not JSON.
+      const response = await api.post(
+        "/api/resume/export",
+        { template: "modern" },
+        { raw: true }
+      );
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.error || "Could not export your resume");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "resume.pdf";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast({
+        message: err.message || "Could not export your resume",
+        type: "error",
+        position: "side",
+      });
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <DashboardLayout >
       {/* Hero */}
@@ -19,7 +58,7 @@ export default function ResumeBuilder() {
               <p className="text-gray-300 mt-2 max-w-xl text-sm md:text-[15px]">Create and optimize your resume with AI — tailored templates and instant suggestions.</p>
               <div className="mt-4 flex gap-2">
                 <button className="bg-white text-gray-900 px-4 py-2 text-sm font-medium hover:bg-gray-100 transition-colors inline-flex items-center gap-1.5"><FiEye className="w-4 h-4" /> Preview</button>
-                <button className="bg-white/10 border border-white/20 text-white px-4 py-2 text-sm font-medium hover:bg-white/15 transition-colors inline-flex items-center gap-1.5"><FiDownload className="w-4 h-4" /> Export PDF</button>
+                <button onClick={exportPdf} disabled={exporting} className="bg-white/10 border border-white/20 text-white px-4 py-2 text-sm font-medium hover:bg-white/15 transition-colors inline-flex items-center gap-1.5 disabled:opacity-60"><FiDownload className="w-4 h-4" /> {exporting ? "Exporting…" : "Export PDF"}</button>
               </div>
             </div>
             <div className="grid grid-cols-3 gap-3 lg:w-[380px]">

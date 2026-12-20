@@ -21,6 +21,7 @@ requests>=2.28
 itsdangerous>=2.0
 # Image validation + metadata stripping for uploads (utils/uploads.py).
 pillow>=13,<14
+reportlab>=4,<5
 openai>=1.0
 groq>=0.4
 bcrypt>=4.0
