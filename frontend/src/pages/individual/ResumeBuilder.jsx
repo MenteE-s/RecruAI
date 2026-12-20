@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import { useToast } from "../../components/ui/ToastContext";
 import { api } from "../../utils/apiClient";
 import { FiFileText, FiLayout, FiZap, FiCheckCircle, FiEye, FiDownload, FiPlus, FiArrowRight, FiClock, FiTrash2 } from "react-icons/fi";
+
+// Kept in step with backend/utils/resume_pdf.TEMPLATES.
+const TEMPLATES = [
+  { id: "modern", name: "Modern", desc: "Clean, ATS-friendly" },
+  { id: "classic", name: "Classic", desc: "Traditional & formal" },
+];
 
 async function downloadBlob(response, filename) {
   const blob = await response.blob();
@@ -24,6 +31,7 @@ export default function ResumeBuilder() {
   const [scoring, setScoring] = useState(false);
   const [jobDescription, setJobDescription] = useState("");
   const [cvFile, setCvFile] = useState(null);
+  const [template, setTemplate] = useState("modern");
   const { showToast } = useToast();
 
   const loadSnapshots = useCallback(async () => {
@@ -44,7 +52,7 @@ export default function ResumeBuilder() {
       // raw: the response is the PDF itself, not JSON.
       const response = await api.post(
         "/api/resume/export",
-        { template: "modern" },
+        { template },
         { raw: true }
       );
       if (!response.ok) {
@@ -63,10 +71,34 @@ export default function ResumeBuilder() {
     }
   }
 
+  async function previewPdf() {
+    setExporting(true);
+    try {
+      const response = await api.post(
+        "/api/resume/export",
+        { template },
+        { raw: true }
+      );
+      if (!response.ok) throw new Error("Could not build the preview");
+      const url = URL.createObjectURL(await response.blob());
+      window.open(url, "_blank", "noopener");
+      // The new tab needs the URL alive; release it once it has loaded.
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      showToast({
+        message: err.message || "Could not build the preview",
+        type: "error",
+        position: "side",
+      });
+    } finally {
+      setExporting(false);
+    }
+  }
+
   async function saveVersion() {
     setSavingVersion(true);
     try {
-      await api.post("/api/resume/snapshots", { template: "modern" });
+      await api.post("/api/resume/snapshots", { template });
       await loadSnapshots();
       showToast({ message: "Version saved", type: "success", position: "side" });
     } catch (err) {
@@ -150,6 +182,22 @@ export default function ResumeBuilder() {
     }
   }
 
+  const suggestions = [];
+  if (score) {
+    for (const [name, part] of Object.entries(score.components || {})) {
+      if (part.points < part.max) {
+        suggestions.push(
+          `${name.replace(/_/g, " ")} (${part.points}/${part.max}): ${part.reasons.join("; ")}`
+        );
+      }
+    }
+    if (score.job_match?.missing?.length) {
+      suggestions.push(
+        `Skills the job asks for that we did not find: ${score.job_match.missing.join(", ")}`
+      );
+    }
+  }
+
   return (
     <DashboardLayout >
       {/* Hero */}
@@ -166,13 +214,13 @@ export default function ResumeBuilder() {
               <h1 className="text-3xl md:text-[2rem] font-bold leading-tight">Resume builder</h1>
               <p className="text-gray-300 mt-2 max-w-xl text-sm md:text-[15px]">Create and optimize your resume with AI — tailored templates and instant suggestions.</p>
               <div className="mt-4 flex gap-2">
-                <button className="bg-white text-gray-900 px-4 py-2 text-sm font-medium hover:bg-gray-100 transition-colors inline-flex items-center gap-1.5"><FiEye className="w-4 h-4" /> Preview</button>
+                <button onClick={previewPdf} disabled={exporting} className="bg-white text-gray-900 px-4 py-2 text-sm font-medium hover:bg-gray-100 transition-colors inline-flex items-center gap-1.5 disabled:opacity-60"><FiEye className="w-4 h-4" /> Preview</button>
                 <button onClick={exportPdf} disabled={exporting} className="bg-white/10 border border-white/20 text-white px-4 py-2 text-sm font-medium hover:bg-white/15 transition-colors inline-flex items-center gap-1.5 disabled:opacity-60"><FiDownload className="w-4 h-4" /> {exporting ? "Exporting…" : "Export PDF"}</button>
               </div>
             </div>
             <div className="grid grid-cols-3 gap-3 lg:w-[380px]">
               <div className="bg-white/10 backdrop-blur border border-white/10 p-4 text-center">
-                <p className="text-xl font-bold">3</p>
+                <p className="text-xl font-bold">{TEMPLATES.length}</p>
                 <p className="text-xs text-gray-300 mt-1">Templates</p>
               </div>
               <div className="bg-white/10 backdrop-blur border border-white/10 p-4 text-center">
@@ -198,13 +246,12 @@ export default function ResumeBuilder() {
             <div className="p-6">
               <div className="h-[420px] bg-gray-50 border border-dashed border-gray-200 flex flex-col items-center justify-center text-center p-8">
                 <div className="w-12 h-12 bg-white border border-gray-200 flex items-center justify-center mb-3"><FiFileText className="w-6 h-6 text-gray-400" /></div>
-                <p className="text-sm font-medium text-gray-700">Resume editor</p>
-                <p className="text-xs text-gray-500 mt-1 max-w-sm">Drag sections, edit inline, and see AI suggestions update in real time. Your changes save automatically.</p>
-                <button className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 bg-gray-900 text-white text-sm font-medium hover:bg-black"><FiPlus className="w-4 h-4" /> Add section</button>
-              </div>
-              <div className="mt-4 flex gap-2 justify-end">
-                <button className="px-4 py-2 bg-white border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50">Reset</button>
-                <button className="px-5 py-2 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700">Save resume</button>
+                <p className="text-sm font-medium text-gray-700">Your resume is built from your profile</p>
+                <p className="text-xs text-gray-500 mt-1 max-w-sm">Every section on your profile becomes a section here. Edit them on your profile, then preview or export the result.</p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <Link to="/in/profile" className="inline-flex items-center gap-1.5 px-4 py-2 bg-gray-900 text-white text-sm font-medium hover:bg-black"><FiPlus className="w-4 h-4" /> Edit profile sections</Link>
+                  <button onClick={previewPdf} disabled={exporting} className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60"><FiEye className="w-4 h-4" /> Preview</button>
+                </div>
               </div>
             </div>
           </div>
@@ -214,38 +261,55 @@ export default function ResumeBuilder() {
           <div className="bg-white border border-gray-200 p-6">
             <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2"><FiLayout className="w-4 h-4 text-gray-500" /> Templates</h3>
             <div className="mt-4 space-y-2">
-              {[
-                { name: "Modern", desc: "Clean, ATS-friendly", active: true },
-                { name: "Classic", desc: "Traditional & formal", active: false },
-                { name: "Creative", desc: "Bold for design roles", active: false },
-              ].map((tpl) => (
-                <button key={tpl.name} className={`w-full text-left p-3 border flex items-center justify-between transition-colors ${tpl.active ? "bg-gray-900 text-white border-gray-900" : "bg-white border-gray-200 hover:bg-gray-50 text-gray-700"}`}>
-                  <div>
-                    <p className={`text-sm font-medium ${tpl.active ? "text-white" : "text-gray-900"}`}>{tpl.name}</p>
-                    <p className={`text-xs ${tpl.active ? "text-gray-300" : "text-gray-500"}`}>{tpl.desc}</p>
-                  </div>
-                  {tpl.active ? <FiCheckCircle className="w-4 h-4 text-white" /> : <FiArrowRight className="w-4 h-4 text-gray-400" />}
-                </button>
-              ))}
+              {TEMPLATES.map((tpl) => {
+                const active = tpl.id === template;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => setTemplate(tpl.id)}
+                    aria-pressed={active}
+                    className={`w-full text-left p-3 border flex items-center justify-between transition-colors ${active ? "bg-gray-900 text-white border-gray-900" : "bg-white border-gray-200 hover:bg-gray-50 text-gray-700"}`}
+                  >
+                    <div>
+                      <p className={`text-sm font-medium ${active ? "text-white" : "text-gray-900"}`}>{tpl.name}</p>
+                      <p className={`text-xs ${active ? "text-gray-300" : "text-gray-500"}`}>{tpl.desc}</p>
+                    </div>
+                    {active ? <FiCheckCircle className="w-4 h-4 text-white" /> : <FiArrowRight className="w-4 h-4 text-gray-400" />}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           <div className="bg-blue-600 text-white p-6">
             <h3 className="text-sm font-semibold flex items-center gap-2"><FiZap className="w-4 h-4" /> AI suggestions</h3>
-            <ul className="mt-3 space-y-2.5 text-sm text-blue-50">
-              <li className="flex gap-2"><span className="w-1.5 h-1.5 bg-blue-300 rounded-full mt-2 shrink-0" />Add quantifiable achievements (e.g. “Improved API latency 32%”)</li>
-              <li className="flex gap-2"><span className="w-1.5 h-1.5 bg-blue-300 rounded-full mt-2 shrink-0" />Include keywords: React, Node.js, TypeScript for tech roles</li>
-              <li className="flex gap-2"><span className="w-1.5 h-1.5 bg-blue-300 rounded-full mt-2 shrink-0" />Add a concise summary (2-3 lines) at the top</li>
-            </ul>
-            <button className="mt-4 w-full bg-white text-blue-600 py-2.5 text-sm font-medium hover:bg-blue-50 transition-colors">Apply all suggestions</button>
+            {suggestions.length === 0 ? (
+              <p className="mt-3 text-sm text-blue-50">
+                {score
+                  ? "Nothing to fix: every component is at full marks."
+                  : "Score your resume to get suggestions from the actual report."}
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-2.5 text-sm text-blue-50">
+                {suggestions.slice(0, 4).map((tip, index) => (
+                  <li key={index} className="flex gap-2"><span className="w-1.5 h-1.5 bg-blue-300 rounded-full mt-2 shrink-0" />{tip}</li>
+                ))}
+              </ul>
+            )}
+            {!score && (
+              <button onClick={scoreResume} disabled={scoring} className="mt-4 w-full bg-white text-blue-600 py-2.5 text-sm font-medium hover:bg-blue-50 transition-colors disabled:opacity-60">
+                {scoring ? "Scoring…" : "Score now"}
+              </button>
+            )}
           </div>
 
           <div className="bg-white border border-gray-200 p-6">
             <h3 className="text-sm font-semibold text-gray-900">Export</h3>
-            <p className="text-xs text-gray-500 mt-1">Download optimized PDF or share via link.</p>
+            <p className="text-xs text-gray-500 mt-1">Download the PDF, or share the profile it is built from.</p>
             <div className="mt-4 flex gap-2">
               <button onClick={exportPdf} disabled={exporting} className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-gray-900 text-white text-sm font-medium hover:bg-black disabled:opacity-60"><FiDownload className="w-4 h-4" /> {exporting ? "Exporting…" : "PDF"}</button>
-              <button className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-white border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50">Share link</button>
+              <Link to="/in/shareable-profiles" className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-white border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50">Share profile</Link>
             </div>
           </div>
 
