@@ -23,6 +23,7 @@ export default function ResumeBuilder() {
   const [score, setScore] = useState(null);
   const [scoring, setScoring] = useState(false);
   const [jobDescription, setJobDescription] = useState("");
+  const [cvFile, setCvFile] = useState(null);
   const { showToast } = useToast();
 
   const loadSnapshots = useCallback(async () => {
@@ -122,6 +123,25 @@ export default function ResumeBuilder() {
     } catch (err) {
       showToast({
         message: err.message || "Could not score your resume",
+        type: "error",
+        position: "side",
+      });
+    } finally {
+      setScoring(false);
+    }
+  }
+
+  async function analyzeCv() {
+    if (!cvFile) return;
+    setScoring(true);
+    try {
+      const form = new FormData();
+      form.append("file", cvFile);
+      if (jobDescription.trim()) form.append("job_description", jobDescription.trim());
+      setScore(await api.post("/api/cv/analyze", form));
+    } catch (err) {
+      showToast({
+        message: err.message || "Could not analyze that file",
         type: "error",
         position: "side",
       });
@@ -244,6 +264,20 @@ export default function ResumeBuilder() {
             <button onClick={scoreResume} disabled={scoring} className="mt-3 w-full inline-flex items-center justify-center gap-1.5 bg-gray-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-black disabled:opacity-60">
               {scoring ? "Scoring…" : "Score my resume"}
             </button>
+
+            <label htmlFor="cv-score-file" className="mt-4 block text-xs font-medium text-gray-600">Or upload a CV (PDF)</label>
+            <div className="mt-1 flex gap-2">
+              <input
+                id="cv-score-file"
+                type="file"
+                accept="application/pdf,.pdf"
+                onChange={(e) => setCvFile(e.target.files?.[0] || null)}
+                className="min-w-0 flex-1 text-xs file:mr-2 file:border file:border-gray-200 file:bg-white file:px-2 file:py-1 file:text-xs"
+              />
+              <button onClick={analyzeCv} disabled={!cvFile || scoring} className="shrink-0 bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-60">
+                Analyze
+              </button>
+            </div>
 
             {score && (
               <div className="mt-4 border-t border-gray-100 pt-4">
