@@ -1,12 +1,38 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import { useToast } from "../../components/ui/ToastContext";
 import { api } from "../../utils/apiClient";
-import { FiFileText, FiLayout, FiZap, FiCheckCircle, FiEye, FiDownload, FiPlus, FiArrowRight } from "react-icons/fi";
+import { FiFileText, FiLayout, FiZap, FiCheckCircle, FiEye, FiDownload, FiPlus, FiArrowRight, FiClock, FiTrash2 } from "react-icons/fi";
+
+async function downloadBlob(response, filename) {
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
 
 export default function ResumeBuilder() {
   const [exporting, setExporting] = useState(false);
+  const [savingVersion, setSavingVersion] = useState(false);
+  const [snapshots, setSnapshots] = useState([]);
   const { showToast } = useToast();
+
+  const loadSnapshots = useCallback(async () => {
+    try {
+      setSnapshots(await api.get("/api/resume/snapshots"));
+    } catch {
+      // A versions list is optional chrome; never block the builder on it.
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSnapshots();
+  }, [loadSnapshots]);
 
   async function exportPdf() {
     setExporting(true);
@@ -21,15 +47,7 @@ export default function ResumeBuilder() {
         const data = await response.json().catch(() => null);
         throw new Error(data?.error || "Could not export your resume");
       }
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "resume.pdf";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
+      await downloadBlob(response, "resume.pdf");
     } catch (err) {
       showToast({
         message: err.message || "Could not export your resume",
@@ -38,6 +56,54 @@ export default function ResumeBuilder() {
       });
     } finally {
       setExporting(false);
+    }
+  }
+
+  async function saveVersion() {
+    setSavingVersion(true);
+    try {
+      await api.post("/api/resume/snapshots", { template: "modern" });
+      await loadSnapshots();
+      showToast({ message: "Version saved", type: "success", position: "side" });
+    } catch (err) {
+      showToast({
+        message: err.message || "Could not save this version",
+        type: "error",
+        position: "side",
+      });
+    } finally {
+      setSavingVersion(false);
+    }
+  }
+
+  async function exportVersion(id) {
+    try {
+      const response = await api.post(
+        `/api/resume/snapshots/${id}/export`,
+        undefined,
+        { raw: true }
+      );
+      if (!response.ok) throw new Error("Could not export that version");
+      await downloadBlob(response, `resume-v${id}.pdf`);
+    } catch (err) {
+      showToast({
+        message: err.message || "Could not export that version",
+        type: "error",
+        position: "side",
+      });
+    }
+  }
+
+  async function deleteVersion(id) {
+    try {
+      await api.del(`/api/resume/snapshots/${id}`);
+      await loadSnapshots();
+    } catch (err) {
+      showToast({
+        message: err.message || "Could not delete that version",
+        type: "error",
+        position: "side",
+      });
     }
   }
 
@@ -135,9 +201,36 @@ export default function ResumeBuilder() {
             <h3 className="text-sm font-semibold text-gray-900">Export</h3>
             <p className="text-xs text-gray-500 mt-1">Download optimized PDF or share via link.</p>
             <div className="mt-4 flex gap-2">
-              <button className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-gray-900 text-white text-sm font-medium hover:bg-black"><FiDownload className="w-4 h-4" /> PDF</button>
+              <button onClick={exportPdf} disabled={exporting} className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-gray-900 text-white text-sm font-medium hover:bg-black disabled:opacity-60"><FiDownload className="w-4 h-4" /> {exporting ? "Exporting…" : "PDF"}</button>
               <button className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-white border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50">Share link</button>
             </div>
+          </div>
+
+          <div className="bg-white border border-gray-200 p-6">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2"><FiClock className="w-4 h-4 text-gray-500" /> Versions</h3>
+              <button onClick={saveVersion} disabled={savingVersion} className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700 disabled:opacity-60">
+                <FiPlus className="w-3.5 h-3.5" /> {savingVersion ? "Saving…" : "Save version"}
+              </button>
+            </div>
+            {snapshots.length === 0 ? (
+              <p className="mt-3 text-xs text-gray-500">No saved versions yet. Save one before big edits so you can export the old one later.</p>
+            ) : (
+              <ul className="mt-3 space-y-2">
+                {snapshots.map((version) => (
+                  <li key={version.id} className="flex items-center justify-between gap-2 border border-gray-100 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium text-gray-800">{version.label || `Version ${version.id}`}</p>
+                      <p className="text-[11px] text-gray-400">{(version.created_at || "").slice(0, 10)} · {version.template}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button onClick={() => exportVersion(version.id)} aria-label={`Export ${version.label || `version ${version.id}`}`} className="text-gray-400 hover:text-gray-700"><FiDownload className="w-4 h-4" /></button>
+                      <button onClick={() => deleteVersion(version.id)} aria-label={`Delete ${version.label || `version ${version.id}`}`} className="text-gray-400 hover:text-red-600"><FiTrash2 className="w-4 h-4" /></button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       </div>
