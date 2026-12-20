@@ -222,14 +222,15 @@ def upload_profile_picture():
         return jsonify({'error': 'No file selected'}), 400
 
     # Validate, re-encode (strips EXIF/GPS) and store under an opaque name.
+    from ...utils.storage import get_storage
     from ...utils.uploads import store_upload
     try:
         relative_path = store_upload(file, "profile_pictures", kind="image")
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
 
-    # Update user profile picture path
-    profile_picture_url = f"/uploads/{relative_path}"
+    # Update user profile picture path (bucket URL when object storage is on).
+    profile_picture_url = get_storage().public_url(relative_path)
     user.profile_picture = profile_picture_url
     try:
         db.session.commit()
@@ -274,14 +275,15 @@ def upload_banner():
         return jsonify({'error': 'No file selected'}), 400
 
     # Validate, re-encode (strips EXIF/GPS) and store under an opaque name.
+    from ...utils.storage import get_storage
     from ...utils.uploads import store_upload
     try:
         relative_path = store_upload(file, "banners", kind="image")
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
 
-    # Update user banner path
-    banner_url = f"/uploads/{relative_path}"
+    # Update user banner path (bucket URL when object storage is on).
+    banner_url = get_storage().public_url(relative_path)
     user.banner = banner_url
     try:
         db.session.commit()

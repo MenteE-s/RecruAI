@@ -16,6 +16,7 @@ from typing import Dict, List, Optional, Tuple
 from ..ai_service import AIService
 from ..utils.ai_budget import AIBudgetError
 from ..utils import mentorship_planner as planner
+from ..utils.prompt_safety import UNTRUSTED_GUARD, redact_pii, wrap_untrusted
 from ..utils.skill_taxonomy import LEVELS, resolve
 
 MAX_TARGET_SKILLS = 10
@@ -113,7 +114,8 @@ def propose_targets(goal: str, catalogue_slugs: List[str], user) -> Tuple[List[s
         return [], False
     listing = ", ".join(sorted(catalogue_slugs))
     prompt = (
-        f"Role or goal: {goal}\n\n"
+        f"{UNTRUSTED_GUARD}\n\n"
+        f"Role or goal:\n{wrap_untrusted(redact_pii(goal), max_length=2000)}\n\n"
         f"Available skill slugs (choose from these only): {listing}\n\n"
         f"Choose at most {MAX_TARGET_SKILLS} of the most important skills this "
         "role actually requires. Prioritise the core skills over nice-to-haves."
@@ -158,7 +160,8 @@ def propose_steps(gaps: List[Dict], goal: str, user,
     for start in range(0, len(readable), STEP_BATCH_SIZE):
         batch = readable[start:start + STEP_BATCH_SIZE]
         prompt = (
-            f"Goal: {goal}\n"
+            f"{UNTRUSTED_GUARD}\n\n"
+            f"Goal:\n{wrap_untrusted(redact_pii(goal), max_length=2000)}\n"
             f"Learner can give about {weekly_hours} hours a week.\n"
             f"Money available for paid resources: {budget_amount} USD. Free is strongly preferred.\n\n"
             f"Gaps to close (one step each, no others):\n{json.dumps(batch, indent=2)}\n"

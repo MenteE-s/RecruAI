@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Avatar } from "../ui/Avatar";
 import SignOutButton from "../ui/SignOutButton";
-import { getCurrentUser, getUploadUrl } from "../../utils/auth";
+import { getCurrentUser, getUploadVariantUrl } from "../../utils/auth";
 import { cn } from "../../lib/cn";
 
 function profileLinkForUser(user) {
@@ -57,7 +57,7 @@ export default function SignedInAccountBar({ className, compact = false, onSigne
       >
         {user?.profile_picture ? (
           <img
-            src={getUploadUrl(user.profile_picture)}
+            src={getUploadVariantUrl(user.profile_picture, 128)}
             alt={name}
             width={24}
             height={24}
