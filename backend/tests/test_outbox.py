@@ -221,3 +221,87 @@ def test_outbox_health_reports_backlog(client, make_user):
     assert response.status_code == 200
     body = response.get_json()
     assert body["pending"] >= 1
+
+
+def test_a_stale_claim_is_recovered_and_counted(app):
+    """A worker that died mid-dispatch must not strand its rows forever."""
+    from backend import outbox_worker as worker
+
+    with app.app_context():
+        event = outbox_module.enqueue_email(
+            outbox_module.EMAIL_OTP, "stale@example.com", {"code": "9"},
+            max_attempts=3,
+        )
+        db.session.commit()
+        event_id = event.id
+
+    with app.app_context():
+        assert worker.claim_batch("worker-a", batch_size=25) == [event_id]
+        row = db.session.get(OutboxEvent, event_id)
+        row.locked_at = datetime.utcnow() - timedelta(hours=1)
+        db.session.commit()
+
+        # Presumed lost: requeued and reclaimed in the same pass.
+        assert worker.claim_batch("worker-b", batch_size=25) == [event_id]
+        row = db.session.get(OutboxEvent, event_id)
+        assert row.attempts == 1
+        assert row.locked_by == "worker-b"
+
+
+def test_a_fresh_claim_is_left_alone(app):
+    from backend import outbox_worker as worker
+
+    with app.app_context():
+        event = outbox_module.enqueue_email(
+            outbox_module.EMAIL_OTP, "fresh@example.com", {"code": "8"}
+        )
+        db.session.commit()
+        event_id = event.id
+
+    with app.app_context():
+        assert worker.claim_batch("worker-a", batch_size=25) == [event_id]
+        assert worker.claim_batch("worker-b", batch_size=25) == []
+        assert db.session.get(OutboxEvent, event_id).locked_by == "worker-a"
+
+
+def test_a_stale_claim_that_keeps_dying_is_dead_lettered(app):
+    from backend import outbox_worker as worker
+    from backend.models.outbox_event import STATUS_PROCESSING
+
+    with app.app_context():
+        event = OutboxEvent(
+            event_id="crash-loop-1",
+            type=TYPE_EMAIL_SEND,
+            payload={},
+            status=STATUS_PROCESSING,
+            attempts=0,
+            max_attempts=1,
+            locked_by="worker-a",
+            locked_at=datetime.utcnow() - timedelta(hours=1),
+            next_run_at=datetime.utcnow(),
+            created_at=datetime.utcnow(),
+            updated_at=datetime.utcnow(),
+        )
+        db.session.add(event)
+        db.session.commit()
+
+        assert worker.claim_batch("worker-b", batch_size=25) == []
+        row = OutboxEvent.query.filter_by(event_id="crash-loop-1").one()
+        assert row.status == STATUS_DEAD
+
+
+def test_notification_creation_is_not_committed_early(app, make_user):
+    """The notification must commit with the outbox status, not before it."""
+    from backend.models import Notification
+    from backend.outbox_dispatch import _create_notification
+
+    user = make_user(email="atomic-notification@example.com")
+    with app.app_context():
+        _create_notification({
+            "user_id": user.id,
+            "notification_type": "general",
+            "title": "T",
+            "message": "M",
+        })
+        db.session.rollback()
+        assert Notification.query.filter_by(user_id=user.id).count() == 0
