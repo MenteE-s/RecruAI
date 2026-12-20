@@ -10,6 +10,7 @@ import { api } from "../../../utils/apiClient";
  * linked org id via hidden name="organization_id".
  */
 export default function CompanySearchInput({
+  id,
   name = "company",
   orgIdName = "organization_id",
   defaultCompany = "",
@@ -64,6 +65,7 @@ export default function CompanySearchInput({
   return (
     <div ref={boxRef} className="relative">
       <input
+        id={id}
         type="text"
         name={name}
         value={text}

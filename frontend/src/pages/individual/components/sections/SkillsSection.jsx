@@ -20,8 +20,13 @@ export default function SkillsSection({ skills, onAdd, onRemove }) {
               className="inline-flex items-center px-3 py-1.5 rounded-full text-sm bg-blue-50 text-blue-700 border border-blue-200"
             >
               {skill.name}
-              <button onClick={() => onRemove("skills", index)} className="ml-2 text-blue-400 hover:text-blue-600">
-                <FiX size={12} />
+              <button
+                type="button"
+                onClick={() => onRemove("skills", index)}
+                aria-label={`Remove ${skill.name}`}
+                className="ml-2 text-blue-400 hover:text-blue-600"
+              >
+                <FiX aria-hidden size={12} />
               </button>
             </span>
           ))}
