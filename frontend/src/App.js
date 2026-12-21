@@ -287,7 +287,7 @@ function AuthExpiryRedirect() {
       if (["/signin", "/register", "/accept-invite", "/"].includes(location.pathname)) {
         return;
       }
-      navigate(`/signin?next=${encodeURIComponent(path)}`, { replace: true });
+      navigate(`/signin?expired=1&next=${encodeURIComponent(path)}`, { replace: true });
     };
     window.addEventListener("recruai:auth-expired", handler);
     return () => window.removeEventListener("recruai:auth-expired", handler);

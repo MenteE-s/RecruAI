@@ -41,3 +41,16 @@ test("a failed sign-in is announced and described by the fields", async () => {
     expect(field).toHaveAttribute("aria-describedby", "signin-error");
   }
 });
+
+test("an expired session is explained on the sign-in page", async () => {
+  window.history.pushState({}, "", "/signin?expired=1");
+  try {
+    renderSignIn();
+
+    expect(
+      await screen.findByText(/session expired or was revoked/i)
+    ).toBeInTheDocument();
+  } finally {
+    window.history.pushState({}, "", "/");
+  }
+});

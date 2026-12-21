@@ -70,6 +70,14 @@ export default function SignIn() {
         duration: 4000,
       });
     }
+    if (params.get("expired") === "1") {
+      showToast({
+        message: "Your session expired or was revoked — please sign in again",
+        type: "warning",
+        position: "side",
+        duration: 5000,
+      });
+    }
   }, [showToast]);
 
   async function submit(e) {
