@@ -35,9 +35,20 @@ export default function SignIn() {
   const [otpEmail, setOtpEmail] = useState(null);
   const [mfaChallenge, setMfaChallenge] = useState(null);
   const [mfaCode, setMfaCode] = useState("");
+  const [lockSeconds, setLockSeconds] = useState(0);
   const navigate = useNavigate();
   const { showToast } = useToast();
   const nextPath = getSafeNextPath();
+
+  // Count the lockout down; the sign-in button stays disabled until it ends.
+  useEffect(() => {
+    if (lockSeconds <= 0) return undefined;
+    const timer = setTimeout(
+      () => setLockSeconds((seconds) => Math.max(0, seconds - 1)),
+      1000
+    );
+    return () => clearTimeout(timer);
+  }, [lockSeconds]);
 
   // Verify stored token with the server on mount. If valid, redirect to dashboard.
   useEffect(() => {
@@ -131,6 +142,10 @@ export default function SignIn() {
         return;
       }
       const msg = apiErrorMessage(err, "Sign in failed");
+      if (err.status === 423) {
+        const retry = Number(err.payload?.retry_after) || 0;
+        if (retry > 0) setLockSeconds(retry);
+      }
       setError(msg);
       showToast({
         message: msg,
@@ -336,10 +351,14 @@ export default function SignIn() {
                 </div>
                 <button
                   className="w-full rounded-lg bg-neutral-900 py-3 text-sm font-bold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60"
-                  disabled={loading}
+                  disabled={loading || lockSeconds > 0}
                   type="submit"
                 >
-                  {loading ? "Signing in…" : "Sign in"}
+                  {lockSeconds > 0
+                    ? `Try again in ${Math.floor(lockSeconds / 60)}:${String(lockSeconds % 60).padStart(2, "0")}`
+                    : loading
+                    ? "Signing in…"
+                    : "Sign in"}
                 </button>
               </form>
 

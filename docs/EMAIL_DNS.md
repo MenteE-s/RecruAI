@@ -1,17 +1,21 @@
 # Email DNS runbook — Resend + Google Workspace
 
-Status checked from public DNS on **30 Oct 2026**. This is a read-only
+Status checked from public DNS on **21 Dec 2026**. This is a read-only
 verification; changing records requires Cloudflare access.
 
-## Observed state
+## Observed state (21 Dec 2026 - A8 closed)
 
 | Record | Observed | Meaning |
 |---|---|---|
-| `menteeai.org` MX | `1 smtp.google.com` | Google Workspace receives root-domain mail. |
-| `menteeai.org` TXT | Google site verification only | **No SPF record.** |
-| `_dmarc.menteeai.org` TXT | none | **No DMARC policy or reports.** |
+| `menteeai.org` MX | Google Workspace receives root-domain mail. | |
+| `menteeai.org` TXT | `v=spf1 include:_spf.google.com ~all` | **SPF present.** |
+| `_dmarc.menteeai.org` TXT | `v=DMARC1; p=none; rua=mailto:syab@menteeai.org; fo=1; pct=100` | **DMARC monitoring present.** |
 | `resend._domainkey.menteeai.org` TXT | present (RSA DKIM key) | Resend DKIM signing is configured. |
-| `send.menteeai.org` | CNAME → `send.forge.rmta.net` | The sending subdomain supplies SPF and the feedback MX. |
+| `send.menteeai.org` | CNAME → Resend sending domain | The sending subdomain supplies SPF and the feedback MX. |
+
+SPF and DMARC are now configured, so A8 is closed. The remaining stages are
+operational: watch the DMARC reports, then tighten `p=none` → `quarantine` →
+`reject` as described below. Previous state (30 Oct 2026): no SPF, no DMARC.
 
 Do not add a TXT record at `send.menteeai.org` while it is a CNAME; a CNAME
 cannot coexist with other record types at the same name. Keep the Resend

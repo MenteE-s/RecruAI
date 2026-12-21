@@ -58,7 +58,22 @@ def login():
     if user.is_account_locked():
         log_security_event("login_attempt_locked_account", user_id=user.id, ip_address=request.remote_addr, email=email)
         kafka_service.emit_event("user_login_failed", {"user_id": user.id, "email": email, "reason": "account_locked", "ip": request.remote_addr})
-        return jsonify({"error": "Account is temporarily locked due to too many failed login attempts"}), 423
+        # Tell the client how long the lock lasts so it can count down instead
+        # of leaving the user at a dead end.
+        from datetime import datetime
+
+        from ...utils.timezone_utils import utc_iso
+
+        retry_after = (
+            max(1, int((user.locked_until - datetime.utcnow()).total_seconds()))
+            if user.locked_until
+            else None
+        )
+        return jsonify({
+            "error": "Account is temporarily locked due to too many failed login attempts",
+            "retry_after": retry_after,
+            "locked_until": utc_iso(user.locked_until) if user.locked_until else None,
+        }), 423
 
     if not user.check_password(password):
         log_security_event("login_failed", user_id=user.id, ip_address=request.remote_addr, email=email)

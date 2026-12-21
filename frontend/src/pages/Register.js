@@ -12,6 +12,12 @@ import {
 import { useToast } from "../components/ui/ToastContext";
 import FormError from "../components/ui/FormError";
 import { setAuthSession } from "../utils/auth";
+import {
+  STRENGTH_LABELS,
+  passwordChecks,
+  passwordStrength,
+  strengthTone,
+} from "../utils/passwordStrength";
 import { api } from "../utils/apiClient";
 import OtpVerify from "../components/auth/OtpVerify";
 import GoogleSignInButton from "../components/auth/GoogleSignInButton";
@@ -138,6 +144,9 @@ export default function Register() {
     navigate("/feed", { replace: true });
   };
 
+  const strength = passwordStrength(password);
+  const checks = passwordChecks(password);
+
   return (
     <div className="min-h-screen bg-white text-neutral-900">
       <div className="grid min-h-screen grid-cols-1 lg:grid-cols-2">
@@ -247,6 +256,34 @@ export default function Register() {
                       )}
                     </button>
                   </div>
+                  {password && (
+                    <div className="mt-2" aria-live="polite">
+                      <div className="flex items-center gap-2">
+                        <div className="h-1.5 flex-1 bg-gray-100">
+                          <div
+                            className={`h-1.5 transition-all ${strengthTone(strength)}`}
+                            style={{ width: `${(strength / 5) * 100}%` }}
+                          />
+                        </div>
+                        <span className="text-[11px] font-medium text-gray-500">
+                          {STRENGTH_LABELS[strength]}
+                        </span>
+                      </div>
+                      <ul className="mt-1.5 space-y-0.5">
+                        {checks.map((check) => (
+                          <li
+                            key={check.id}
+                            className={`flex items-center gap-1.5 text-[11px] ${
+                              check.met ? "text-green-600" : "text-gray-500"
+                            }`}
+                          >
+                            <span aria-hidden>{check.met ? "✓" : "○"}</span>
+                            {check.label}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
 
                 {/* Optional referral */}
