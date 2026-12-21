@@ -58,6 +58,44 @@ def _backoff_delay_seconds(attempts: int) -> int:
     return min(30 * (2 ** max(0, attempts)), 900)
 
 
+def requeue_stale_claims(now=None) -> int:
+    """Return rows stuck in ``processing`` to the queue.
+
+    A worker that dies mid-dispatch (host restart, OOM, deploy) leaves its
+    claims behind and nothing would ever retry them. A claim older than
+    ``OUTBOX_STALE_CLAIM_SECONDS`` is presumed lost: the attempt is counted
+    (so a row that kills every worker still dead-letters) and the row retries
+    immediately. This is at-least-once delivery: the rare crash after the
+    side effect but before the status commit can duplicate an email, which is
+    why handlers that write rows do so in the same transaction as the status.
+    """
+    now = now or datetime.utcnow()
+    stale_before = now - timedelta(
+        seconds=_config_int("OUTBOX_STALE_CLAIM_SECONDS", 600)
+    )
+    stuck = (
+        db.session.query(OutboxEvent)
+        .filter(
+            OutboxEvent.status == STATUS_PROCESSING,
+            (OutboxEvent.locked_at.is_(None))
+            | (OutboxEvent.locked_at < stale_before),
+        )
+        .all()
+    )
+    for event in stuck:
+        event.attempts = int(event.attempts or 0) + 1
+        event.locked_by = None
+        event.locked_at = None
+        event.updated_at = now
+        if event.attempts >= int(event.max_attempts or 10):
+            event.status = STATUS_DEAD
+            event.last_error = "claim expired repeatedly; the worker kept dying"
+        else:
+            event.status = STATUS_FAILED
+            event.next_run_at = now
+    return len(stuck)
+
+
 def claim_batch(worker_id: str, batch_size: int) -> list:
     """Atomically move up to ``batch_size`` due rows to processing.
 
@@ -66,6 +104,8 @@ def claim_batch(worker_id: str, batch_size: int) -> list:
     on commit and cannot leave the claiming session).
     """
     now = datetime.utcnow()
+    # Recover claims left behind by dead workers before selecting.
+    requeue_stale_claims(now)
     candidates = (
         db.session.query(OutboxEvent.id)
         .filter(

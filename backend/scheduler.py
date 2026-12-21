@@ -68,6 +68,30 @@ def _job_embedding_refresh():
     return {"rows_updated": result["processed"], "detail": result["detail"]}
 
 
+def _job_application_metrics():
+    """Daily funnel snapshot; a stuck pipeline is logged as a warning."""
+    from .utils.application_metrics import stage_funnel, stuck_applications
+
+    funnel = stage_funnel()
+    stuck = stuck_applications(days=14, limit=0)
+    if stuck["count"]:
+        logger.warning(
+            "application pipeline: %s application(s) have not moved in over %s days",
+            stuck["count"],
+            stuck["days"],
+        )
+    return {
+        "rows_updated": 0,
+        "detail": (
+            f"total={funnel['total']} "
+            f"interview={funnel['milestones']['interview']} "
+            f"offer={funnel['milestones']['offer']} "
+            f"hired={funnel['milestones']['hired']} "
+            f"stuck={stuck['count']}"
+        ),
+    }
+
+
 def _job_mentorship_nudges(app):
     from .mentorship.nudges import send_stale_plan_nudges
 
@@ -143,6 +167,7 @@ JOB_DEFINITIONS = {
     "mentorship_nudges": (21600, _job_mentorship_nudges),
     "retention_cleanup": (43200, _job_retention_cleanup),
     "embedding_refresh": (300, _job_embedding_refresh),
+    "application_metrics": (86400, _job_application_metrics),
 }
 
 

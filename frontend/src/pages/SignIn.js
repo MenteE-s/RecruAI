@@ -10,6 +10,7 @@ import {
   FiUsers,
 } from "react-icons/fi";
 import { useToast } from "../components/ui/ToastContext";
+import FormError from "../components/ui/FormError";
 import { getSafeNextPath, setAuthSession } from "../utils/auth";
 import { api } from "../utils/apiClient";
 import { apiErrorMessage } from "../utils/apiErrors";
@@ -21,6 +22,9 @@ const HIGHLIGHTS = [
   { icon: FiZap, title: "Unlimited mock interviews", text: "Practice with instant AI feedback." },
   { icon: FiUsers, title: "Pipeline automation", text: "Applied → hired, fully tracked." },
 ];
+
+// Shared by the field aria-describedby wiring and the error summary itself.
+const ERROR_ID = "signin-error";
 
 export default function SignIn() {
   const [email, setEmail] = useState("");
@@ -193,11 +197,7 @@ export default function SignIn() {
                     Enter the 6-digit code from your authenticator app, or one
                     of your recovery codes.
                   </p>
-                  {error && (
-                    <div className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700">
-                      {error}
-                    </div>
-                  )}
+                  <FormError id={ERROR_ID}>{error}</FormError>
                   <form onSubmit={submitMfa} className="mt-6 space-y-4">
                     <div>
                       <label
@@ -208,6 +208,8 @@ export default function SignIn() {
                       </label>
                       <input
                         id="signin-mfa-code"
+                        aria-invalid={error ? true : undefined}
+                        aria-describedby={error ? ERROR_ID : undefined}
                         className="block w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-neutral-900 placeholder-gray-400 outline-none transition focus:border-neutral-900 focus:bg-white focus:ring-2 focus:ring-neutral-900/10"
                         value={mfaCode}
                         onChange={(e) => setMfaCode(e.target.value)}
@@ -259,11 +261,7 @@ export default function SignIn() {
                 </Link>
               </p>
 
-              {error && (
-                <div className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700">
-                  {error}
-                </div>
-              )}
+              <FormError id={ERROR_ID}>{error}</FormError>
 
               <form onSubmit={submit} className="mt-6 space-y-4">
                 <div>
@@ -275,6 +273,8 @@ export default function SignIn() {
                   </label>
                   <input
                     id="signin-email"
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? ERROR_ID : undefined}
                     className="block w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-neutral-900 placeholder-gray-400 outline-none transition focus:border-neutral-900 focus:bg-white focus:ring-2 focus:ring-neutral-900/10"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -294,6 +294,8 @@ export default function SignIn() {
                   <div className="relative">
                     <input
                       id="signin-password"
+                      aria-invalid={error ? true : undefined}
+                      aria-describedby={error ? ERROR_ID : undefined}
                       className="block w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 pr-11 text-sm text-neutral-900 placeholder-gray-400 outline-none transition focus:border-neutral-900 focus:bg-white focus:ring-2 focus:ring-neutral-900/10"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}

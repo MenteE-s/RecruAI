@@ -1,17 +1,17 @@
 import { Link, useLocation } from "react-router-dom";
 import {
-  Home,
-  Briefcase,
-  Users,
-  Compass,
-  Video,
-  User,
-  Share2,
-  Bell,
-  Moon,
-  Sun,
-  Monitor,
-} from "lucide-react";
+  FiHome as Home,
+  FiBriefcase as Briefcase,
+  FiUsers as Users,
+  FiCompass as Compass,
+  FiVideo as Video,
+  FiUser as User,
+  FiShare2 as Share2,
+  FiBell as Bell,
+  FiMoon as Moon,
+  FiSun as Sun,
+  FiMonitor as Monitor,
+} from "react-icons/fi";
 import { useTheme } from "../theme/ThemeContext";
 import MotionIcon from "../motion/MotionIcon";
 import useActiveRail from "./useActiveRail";

@@ -198,12 +198,12 @@ export default function JobPosts() {
           <form onSubmit={handleSubmit} className="p-6 space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">Job title *</label>
-                <input type="text" required value={formData.title} onChange={(e) => setFormData((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. Senior Frontend Engineer" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
+                <label htmlFor="job-title" className="block text-xs font-medium text-gray-600 mb-1.5">Job title *</label>
+                <input id="job-title" type="text" required value={formData.title} onChange={(e) => setFormData((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. Senior Frontend Engineer" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">Category</label>
-                <select value={formData.category} onChange={(e) => setFormData((p) => ({ ...p, category: e.target.value }))} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white">
+                <label htmlFor="job-category" className="block text-xs font-medium text-gray-600 mb-1.5">Category</label>
+                <select id="job-category" value={formData.category} onChange={(e) => setFormData((p) => ({ ...p, category: e.target.value }))} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white">
                   <option value="">Select category</option>
                   <option>Software Engineering</option>
                   <option>Marketing</option>
@@ -218,28 +218,30 @@ export default function JobPosts() {
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1.5">Description</label>
-              <textarea rows={4} value={formData.description} onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))} placeholder="Describe the role, responsibilities, and ideal candidate…" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white resize-none" />
+              <label htmlFor="job-description" className="block text-xs font-medium text-gray-600 mb-1.5">Description</label>
+              <textarea id="job-description" rows={4} value={formData.description} onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))} placeholder="Describe the role, responsibilities, and ideal candidate…" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white resize-none" />
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">Location</label>
+                <p className="block text-xs font-medium text-gray-600 mb-1.5">Location</p>
                 <label className="flex items-center gap-2 text-sm text-gray-700 mb-2 cursor-pointer select-none">
                   <input type="checkbox" checked={locRemote} onChange={(e) => setLocRemote(e.target.checked)} className="w-4 h-4 accent-blue-600" />
                   Remote position
                 </label>
                 <div className="relative mb-2">
                   <FiMapPin className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-                  <input type="text" value={locCity} disabled={locRemote} onChange={(e) => setLocCity(e.target.value)} placeholder="City (optional)" className="w-full pl-9 pr-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white disabled:opacity-50" />
+                  <label htmlFor="job-city" className="sr-only">City</label>
+                  <input id="job-city" type="text" value={locCity} disabled={locRemote} onChange={(e) => setLocCity(e.target.value)} placeholder="City (optional)" className="w-full pl-9 pr-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white disabled:opacity-50" />
                 </div>
-                <select value={locCountry} disabled={locRemote} onChange={(e) => setLocCountry(e.target.value)} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white disabled:opacity-50">
+                <label htmlFor="job-country" className="sr-only">Country</label>
+                <select id="job-country" value={locCountry} disabled={locRemote} onChange={(e) => setLocCountry(e.target.value)} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white disabled:opacity-50">
                   <option value="">Select country…</option>
                   {COUNTRIES.map((c) => <option key={c.code} value={c.name}>{c.name}</option>)}
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">Employment type</label>
-                <select value={formData.employment_type} onChange={(e) => setFormData((p) => ({ ...p, employment_type: e.target.value }))} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white">
+                <label htmlFor="job-employment-type" className="block text-xs font-medium text-gray-600 mb-1.5">Employment type</label>
+                <select id="job-employment-type" value={formData.employment_type} onChange={(e) => setFormData((p) => ({ ...p, employment_type: e.target.value }))} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white">
                   <option>Full-time</option>
                   <option>Part-time</option>
                   <option>Contract</option>
@@ -247,8 +249,8 @@ export default function JobPosts() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">Status</label>
-                <select value={formData.status} onChange={(e) => setFormData((p) => ({ ...p, status: e.target.value }))} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white">
+                <label htmlFor="job-status" className="block text-xs font-medium text-gray-600 mb-1.5">Status</label>
+                <select id="job-status" value={formData.status} onChange={(e) => setFormData((p) => ({ ...p, status: e.target.value }))} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white">
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
                   <option value="closed">Closed</option>
@@ -257,40 +259,41 @@ export default function JobPosts() {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">Salary min</label>
+                <label htmlFor="job-salary-min" className="block text-xs font-medium text-gray-600 mb-1.5">Salary min</label>
                 <div className="relative">
                   <FiDollarSign className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-                  <input type="number" value={formData.salary_min} onChange={(e) => setFormData((p) => ({ ...p, salary_min: e.target.value }))} placeholder="80000" className="w-full pl-9 pr-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
+                  <input id="job-salary-min" type="number" value={formData.salary_min} onChange={(e) => setFormData((p) => ({ ...p, salary_min: e.target.value }))} placeholder="80000" className="w-full pl-9 pr-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">Salary max</label>
+                <label htmlFor="job-salary-max" className="block text-xs font-medium text-gray-600 mb-1.5">Salary max</label>
                 <div className="relative">
                   <FiDollarSign className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-                  <input type="number" value={formData.salary_max} onChange={(e) => setFormData((p) => ({ ...p, salary_max: e.target.value }))} placeholder="120000" className="w-full pl-9 pr-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
+                  <input id="job-salary-max" type="number" value={formData.salary_max} onChange={(e) => setFormData((p) => ({ ...p, salary_max: e.target.value }))} placeholder="120000" className="w-full pl-9 pr-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">Currency</label>
-                <select value={formData.salary_currency} onChange={(e) => setFormData((p) => ({ ...p, salary_currency: e.target.value }))} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white">
+                <label htmlFor="job-currency" className="block text-xs font-medium text-gray-600 mb-1.5">Currency</label>
+                <select id="job-currency" value={formData.salary_currency} onChange={(e) => setFormData((p) => ({ ...p, salary_currency: e.target.value }))} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white">
                   {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.name} ({c.symbol})</option>)}
                 </select>
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1.5">Application deadline</label>
+              <label htmlFor="job-deadline" className="block text-xs font-medium text-gray-600 mb-1.5">Application deadline</label>
               <div className="relative max-w-xs">
                 <FiCalendar className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-                <input type="date" value={formData.application_deadline} onChange={(e) => setFormData((p) => ({ ...p, application_deadline: e.target.value }))} className="w-full pl-9 pr-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
+                <input id="job-deadline" type="date" value={formData.application_deadline} onChange={(e) => setFormData((p) => ({ ...p, application_deadline: e.target.value }))} className="w-full pl-9 pr-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1.5">Requirements</label>
+              <p className="block text-xs font-medium text-gray-600 mb-1.5">Requirements</p>
               <div className="space-y-2">
                 {formData.requirements.map((req, idx) => (
                   <div key={idx} className="flex gap-2">
-                    <input type="text" value={req} onChange={(e) => updateRequirement(idx, e.target.value)} placeholder="e.g. 3+ years React experience" className="flex-1 px-3 py-2 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
-                    <button type="button" onClick={() => removeRequirement(idx)} className="px-3 py-2 bg-white border border-red-200 text-red-600 text-sm hover:bg-red-50">Remove</button>
+                    <label htmlFor={`job-requirement-${idx}`} className="sr-only">Requirement {idx + 1}</label>
+                    <input id={`job-requirement-${idx}`} type="text" value={req} onChange={(e) => updateRequirement(idx, e.target.value)} placeholder="e.g. 3+ years React experience" className="flex-1 px-3 py-2 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
+                    <button type="button" onClick={() => removeRequirement(idx)} aria-label={`Remove requirement ${idx + 1}`} className="px-3 py-2 bg-white border border-red-200 text-red-600 text-sm hover:bg-red-50">Remove</button>
                   </div>
                 ))}
                 <button type="button" onClick={addRequirement} className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50"><FiPlus className="w-4 h-4" /> Add requirement</button>

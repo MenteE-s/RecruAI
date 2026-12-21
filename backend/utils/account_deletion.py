@@ -483,6 +483,7 @@ def purge_account(user_id: int, force: bool = False, now=None, reason: str = "sc
         for table in (
             "guided_project_attempts",
             "quiz_attempts",
+            "resume_snapshots",
             "mock_interviews",
             "skill_assessments",
             "favorites",

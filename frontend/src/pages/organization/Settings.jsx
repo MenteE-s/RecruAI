@@ -293,10 +293,11 @@ export default function OrganizationSettings() {
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">Account email</label>
+                <label htmlFor="org-account-email" className="block text-xs font-medium text-gray-600 mb-1.5">Account email</label>
                 <div className="relative">
                   <FiMail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
                   <input
+                    id="org-account-email"
                     type="email"
                     required
                     value={emailForm.accountEmail}
@@ -308,10 +309,11 @@ export default function OrganizationSettings() {
                 <p className="text-xs text-gray-400 mt-1">Used for login and account notifications. Changing it sends a verification code to the new address first.</p>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">Organization contact email</label>
+                <label htmlFor="org-contact-email" className="block text-xs font-medium text-gray-600 mb-1.5">Organization contact email</label>
                 <div className="relative">
                   <FiMail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
                   <input
+                    id="org-contact-email"
                     type="email"
                     value={emailForm.contactEmail}
                     onChange={(e) => setEmailForm((p) => ({ ...p, contactEmail: e.target.value }))}
@@ -322,8 +324,9 @@ export default function OrganizationSettings() {
                 <p className="text-xs text-gray-400 mt-1">Shown to candidates on your public profile.</p>
               </div>
               <div className="md:col-span-2">
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">Contact name</label>
+                <label htmlFor="org-contact-name" className="block text-xs font-medium text-gray-600 mb-1.5">Contact name</label>
                 <input
+                  id="org-contact-name"
                   type="text"
                   value={emailForm.contactName}
                   onChange={(e) => setEmailForm((p) => ({ ...p, contactName: e.target.value }))}
@@ -369,28 +372,29 @@ export default function OrganizationSettings() {
             <form onSubmit={handleProfileUpdate} className="p-6 space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1.5">Company size</label>
-                  <input type="text" value={organization.company_size || ""} onChange={(e) => setOrganization({ ...organization, company_size: e.target.value })} placeholder="e.g. 11-50, 51-200" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
+                  <label htmlFor="org-company-size" className="block text-xs font-medium text-gray-600 mb-1.5">Company size</label>
+                  <input id="org-company-size" type="text" value={organization.company_size || ""} onChange={(e) => setOrganization({ ...organization, company_size: e.target.value })} placeholder="e.g. 11-50, 51-200" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1.5">Industry</label>
+                  <label htmlFor="org-industry" className="block text-xs font-medium text-gray-600 mb-1.5">Industry</label>
                   <div className="relative">
                     <FiGlobe className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-                    <input type="text" value={organization.industry || ""} onChange={(e) => setOrganization({ ...organization, industry: e.target.value })} placeholder="e.g. Technology, Healthcare" className="w-full pl-9 pr-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
+                    <input id="org-industry" type="text" value={organization.industry || ""} onChange={(e) => setOrganization({ ...organization, industry: e.target.value })} placeholder="e.g. Technology, Healthcare" className="w-full pl-9 pr-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white" />
                   </div>
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">Mission</label>
-                <textarea value={organization.mission || ""} onChange={(e) => setOrganization({ ...organization, mission: e.target.value })} rows={3} placeholder="What drives your organization?" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white resize-none" />
+                <label htmlFor="org-mission" className="block text-xs font-medium text-gray-600 mb-1.5">Mission</label>
+                <textarea id="org-mission" value={organization.mission || ""} onChange={(e) => setOrganization({ ...organization, mission: e.target.value })} rows={3} placeholder="What drives your organization?" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white resize-none" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">Vision</label>
-                <textarea value={organization.vision || ""} onChange={(e) => setOrganization({ ...organization, vision: e.target.value })} rows={3} placeholder="Where are you headed?" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white resize-none" />
+                <label htmlFor="org-vision" className="block text-xs font-medium text-gray-600 mb-1.5">Vision</label>
+                <textarea id="org-vision" value={organization.vision || ""} onChange={(e) => setOrganization({ ...organization, vision: e.target.value })} rows={3} placeholder="Where are you headed?" className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:bg-white resize-none" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">Social media links (JSON array)</label>
+                <label htmlFor="org-social-links" className="block text-xs font-medium text-gray-600 mb-1.5">Social media links (JSON array)</label>
                 <textarea
+                  id="org-social-links"
                   value={JSON.stringify(organization.social_media_links || [], null, 2)}
                   onChange={(e) => {
                     try {
@@ -542,8 +546,9 @@ export default function OrganizationSettings() {
               <form onSubmit={handleInvite} className="p-4 border border-blue-200 bg-blue-50/50 space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1.5">Email address</label>
+                    <label htmlFor="invite-email" className="block text-xs font-medium text-gray-600 mb-1.5">Email address</label>
                     <input
+                      id="invite-email"
                       type="email"
                       required
                       value={inviteForm.email}
@@ -553,8 +558,9 @@ export default function OrganizationSettings() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1.5">Role</label>
+                    <label htmlFor="invite-role" className="block text-xs font-medium text-gray-600 mb-1.5">Role</label>
                     <select
+                      id="invite-role"
                       value={inviteForm.role}
                       onChange={(e) => setInviteForm((p) => ({ ...p, role: e.target.value }))}
                       className="w-full px-3 py-2.5 bg-white border border-gray-200 text-sm focus:outline-none focus:border-blue-500"

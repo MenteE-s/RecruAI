@@ -10,6 +10,7 @@ import {
   FiBarChart2,
 } from "react-icons/fi";
 import { useToast } from "../components/ui/ToastContext";
+import FormError from "../components/ui/FormError";
 import { setAuthSession } from "../utils/auth";
 import { api } from "../utils/apiClient";
 import OtpVerify from "../components/auth/OtpVerify";
@@ -25,6 +26,9 @@ const inputCls =
   "block w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-neutral-900 placeholder-gray-400 outline-none transition focus:border-neutral-900 focus:bg-white focus:ring-2 focus:ring-neutral-900/10";
 const labelCls =
   "mb-1.5 block text-xs font-bold uppercase tracking-wider text-neutral-500";
+
+// Shared by the field aria-describedby wiring and the error summary itself.
+const ERROR_ID = "register-error";
 
 export default function Register() {
   const [email, setEmail] = useState("");
@@ -178,11 +182,7 @@ export default function Register() {
                 open a company page from inside your account and post jobs as an admin.
               </p>
 
-              {error && (
-                <div className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700">
-                  {error}
-                </div>
-              )}
+              <FormError id={ERROR_ID}>{error}</FormError>
 
               <form onSubmit={submit} className="mt-6 space-y-4">
                 <div>
@@ -191,6 +191,8 @@ export default function Register() {
                   </label>
                   <input
                     id="register-name"
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? ERROR_ID : undefined}
                     className={inputCls}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -204,6 +206,8 @@ export default function Register() {
                   </label>
                   <input
                     id="register-email"
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? ERROR_ID : undefined}
                     className={inputCls}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -220,6 +224,8 @@ export default function Register() {
                   <div className="relative">
                     <input
                       id="register-password"
+                      aria-invalid={error ? true : undefined}
+                      aria-describedby={error ? ERROR_ID : undefined}
                       className={`${inputCls} pr-11`}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -258,7 +264,13 @@ export default function Register() {
                   </button>
                   {showReferral && (
                     <div className="border-t border-gray-100 px-3.5 py-3">
+                      <label htmlFor="register-referral" className="sr-only">
+                        Referral email
+                      </label>
                       <input
+                        id="register-referral"
+                        aria-invalid={error ? true : undefined}
+                        aria-describedby={error ? ERROR_ID : undefined}
                         className={inputCls}
                         value={referralEmail}
                         onChange={(e) => setReferralEmail(e.target.value)}
