@@ -5,6 +5,7 @@ import { getUploadUrl, getCurrentUser, orgPath, postPath } from "../../utils/aut
 import { api } from "../../utils/apiClient";
 import { useToast } from "../../components/ui/ToastContext";
 import MenteeLoader from "../../components/ui/MenteeLoader";
+import ErrorState from "../../components/ui/ErrorState";
 import OnboardingChecklist from "../../components/onboarding/OnboardingChecklist";
 import {
   FiBriefcase,
@@ -62,6 +63,8 @@ export default function IndividualDashboard() {
   const [selectedJob, setSelectedJob] = useState(null);
   const [applying, setApplying] = useState(false);
   const [nextInterview, setNextInterview] = useState(null);
+  const [jobsError, setJobsError] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const PER_PAGE = 10;
 
@@ -73,9 +76,10 @@ export default function IndividualDashboard() {
       const list = data.data || [];
       const pagination = data.pagination || {};
       const more = pagination.has_next ?? list.length === PER_PAGE;
-      return { list, more };
-    } catch {
-      return { list: [], more: false };
+      return { list, more, error: null };
+    } catch (e) {
+      // Callers distinguish "no jobs" from "could not load jobs".
+      return { list: [], more: false, error: e.message || "Could not load jobs" };
     }
   };
 
@@ -88,7 +92,7 @@ export default function IndividualDashboard() {
         // Previously user -> jobs -> saved -> applied were sequential awaits.
         const [user, jobsPage, upcomingList] = await Promise.all([
           getCurrentUser().catch(() => null),
-          fetchJobsPage(1).catch(() => ({ list: [], more: false })),
+          fetchJobsPage(1),
           (async () => {
             try {
               const ivData = await api.get("/api/interviews/upcoming");
@@ -102,6 +106,7 @@ export default function IndividualDashboard() {
         if (user) setUserData(user);
         setJobs(jobsPage.list);
         setHasMore(jobsPage.more);
+        setJobsError(jobsPage.error);
         const next = (upcomingList || [])
           .filter((iv) => iv.status !== "cancelled" && iv.status !== "completed")
           .map((iv) => ({ ...iv, _at: new Date(iv.scheduled_at_iso || iv.scheduled_at).getTime() }))
@@ -145,7 +150,7 @@ export default function IndividualDashboard() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadKey]);
 
   const handleSaveJob = async (postId) => {
     try {
@@ -185,7 +190,12 @@ export default function IndividualDashboard() {
     setLoadingMore(true);
     try {
       const nextPage = Math.floor(jobs.length / PER_PAGE) + 1;
-      const { list, more } = await fetchJobsPage(nextPage);
+      const { list, more, error } = await fetchJobsPage(nextPage);
+      if (error) {
+        setJobsError(error);
+        return;
+      }
+      setJobsError(null);
       const seen = new Set(jobs.map((j) => j.id));
       setJobs((prev) => [...prev, ...list.filter((j) => !seen.has(j.id))]);
       setHasMore(more);
@@ -476,6 +486,12 @@ export default function IndividualDashboard() {
             <div className="bg-white border border-gray-200 rounded-xl p-5 text-center shadow-sm">
               <MenteeLoader size={52} text="Loading jobs…" />
             </div>
+          ) : jobsError ? (
+            <ErrorState
+              title="Could not load jobs"
+              message={jobsError}
+              onRetry={() => setReloadKey((key) => key + 1)}
+            />
           ) : filteredJobs.length === 0 ? (
             <div className="bg-white border border-gray-200 rounded-xl p-5 text-center shadow-sm">
               <FiBriefcase className="w-6 h-6 text-gray-300 mx-auto mb-2" />
