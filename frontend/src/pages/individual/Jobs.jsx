@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import MenteeLoader from "../../components/ui/MenteeLoader";
+import ErrorState from "../../components/ui/ErrorState";
 import { getCurrentUserId, postPath } from "../../utils/auth";
 import { api } from "../../utils/apiClient";
 import { formatDate } from "../../utils/timezone";
@@ -66,6 +67,8 @@ export default function Jobs() {
   const [cancelling, setCancelling] = useState(null);
   // application id -> { open, loading, rows, error }
   const [timeline, setTimeline] = useState({});
+  const [loadError, setLoadError] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const toggleTimeline = async (applicationId) => {
     const current = timeline[applicationId];
@@ -109,18 +112,18 @@ export default function Jobs() {
         const userId = await getCurrentUserId();
         if (!userId) return;
         const [saved, applied, apps] = await Promise.all([
-          api.get(`/api/saved-jobs/user/${userId}`).catch(() => null),
-          api.get(`/api/applied-jobs/user/${userId}`).catch(() => null),
-          api.get(`/api/applications/user/${userId}`).catch(() => null),
+          api.get(`/api/saved-jobs/user/${userId}`),
+          api.get(`/api/applied-jobs/user/${userId}`),
+          api.get(`/api/applications/user/${userId}`),
         ]);
-        if (saved) setSavedJobs(saved);
-        if (applied) setAppliedJobs(applied);
-        if (apps) {
-          const applications = apps.data || apps;
-          if (Array.isArray(applications)) setAppliedPostIds(new Set(applications.map((app) => app.post_id)));
-        }
+        setSavedJobs(saved || []);
+        setAppliedJobs(applied || []);
+        const applications = apps?.data || apps;
+        if (Array.isArray(applications)) setAppliedPostIds(new Set(applications.map((app) => app.post_id)));
+        setLoadError(null);
       } catch (e) {
-        console.error("Error loading jobs:", e);
+        // An empty list and a failed request must not look the same.
+        setLoadError(e.message || "Could not load your jobs");
       } finally {
         setLoading(false);
       }
@@ -132,7 +135,7 @@ export default function Jobs() {
     };
     socketService.on("application_stage_changed", handleStageChange);
     return () => socketService.off("application_stage_changed", handleStageChange);
-  }, []);
+  }, [reloadKey]);
 
   const setTab = (t) => setParams(t === "applied" ? { tab: "applied" } : {});
 
@@ -252,6 +255,12 @@ export default function Jobs() {
           <div className="bg-white border border-gray-200 rounded-lg p-6 text-center shadow-sm">
             <MenteeLoader size={52} text="Loading jobs…" />
           </div>
+        ) : loadError ? (
+          <ErrorState
+            title="Could not load your jobs"
+            message={loadError}
+            onRetry={() => setReloadKey((key) => key + 1)}
+          />
         ) : tab === "saved" ? (
           savedFiltered.length === 0 ? (
             <div className="bg-white border border-gray-200 p-12 text-center">
