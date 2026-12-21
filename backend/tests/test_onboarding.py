@@ -61,3 +61,38 @@ def test_the_next_step_is_the_first_unfinished_one(
 
     assert body["completed"] == 2  # email + skill
     assert body["next_step"]["id"] == "profile_basics"
+
+
+def test_organization_users_get_recruiter_steps(
+    client, auth_headers, make_user, make_org
+):
+    org = make_org()
+    recruiter = make_user(role="organization", organization_id=org.id)
+
+    body = _progress(client, auth_headers(recruiter))
+
+    assert body["audience"] == "organization"
+    assert [step["id"] for step in body["steps"]] == [
+        "verify_email", "org_profile", "first_job_post", "invite_team",
+        "first_application",
+    ]
+    assert body["next_step"]["id"] == "org_profile"
+
+
+def test_organization_progress_comes_from_real_rows(
+    client, auth_headers, make_user, make_org, make_member
+):
+    org = make_org()
+    recruiter = make_user(role="organization", organization_id=org.id)
+    org.description = "We hire engineers"
+    post = Post(organization_id=org.id, title="Engineer", status="active")
+    db.session.add(post)
+    db.session.flush()
+    make_member(org, make_user(), "Interviewer")
+    db.session.add(Application(user_id=make_user().id, post_id=post.id))
+    db.session.commit()
+
+    body = _progress(client, auth_headers(recruiter))
+
+    assert body["all_done"] is True
+    assert body["completed"] == body["total"]

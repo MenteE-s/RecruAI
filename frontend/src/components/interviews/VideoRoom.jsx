@@ -10,6 +10,7 @@ import {
 } from "@livekit/components-react";
 import { Track } from "livekit-client";
 import { api } from "../../utils/apiClient";
+import PreflightCheck from "./PreflightCheck";
 import {
   FiMic,
   FiMicOff,
@@ -460,6 +461,7 @@ export default function VideoRoom({ interviewId, interview, onLeave }) {
           <p className="text-sm text-gray-600 text-center mt-1">
             {interview?.title || "Interview"} · {interview?.duration_minutes || 30} min
           </p>
+          <PreflightCheck className="mt-5 rounded-lg" />
           <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mt-5">
             <p className="text-sm font-medium text-amber-800 flex items-center gap-2">
               <span className="w-2 h-2 bg-red-600 rounded-full animate-pulse" /> This call is recorded

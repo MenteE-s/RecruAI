@@ -116,9 +116,12 @@ def test_content_hash_is_canonical():
 
 def test_mock_review_corpus_passes_with_recorded_outputs():
     from backend.evals.subjects import mock_review_subject
+    from backend.utils.prompt_registry import prompt_version
 
     run = run_corpus(
-        REVIEW_CORPUS, mock_review_subject, version=PROMPT_VERSIONS["mock_review"]
+        REVIEW_CORPUS,
+        mock_review_subject,
+        version=prompt_version("mock_interview.feedback"),
     )
 
     failures = {row["id"]: row["failures"] for row in run["cases"] if not row["passed"]}

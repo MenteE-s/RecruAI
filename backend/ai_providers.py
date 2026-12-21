@@ -463,6 +463,20 @@ class OpenRouterEmbeddingProvider(EmbeddingProvider):
             raise
 
 
+def _provider_name(provider):
+    """Short provider name for logs and the usage ledger."""
+    cls = type(provider).__name__
+    if cls.startswith("OpenAI"):
+        return "openai"
+    if cls.startswith("Groq"):
+        return "groq"
+    if cls.startswith("OpenRouter"):
+        return "openrouter"
+    if cls.startswith("Local"):
+        return "local"
+    return cls.replace("LLMProvider", "").lower() or "unknown"
+
+
 class BudgetedLLMProvider(LLMProvider):
     """The only LLM entry point application code should use.
 
@@ -471,10 +485,16 @@ class BudgetedLLMProvider(LLMProvider):
     atomically, and writes a ``token_usage`` row for every call. No provider call
     can bypass the allowance by calling ``chat`` or ``generate`` directly,
     because ``AIProviderManager.llm`` returns this wrapper.
+
+    ``fallbacks`` are other configured providers tried, in order, when the
+    active one errors (network, 5xx, bad model). The budget reservation is held
+    across attempts and released only if every provider fails, so a fallback
+    cannot double-spend.
     """
 
-    def __init__(self, provider: LLMProvider):
+    def __init__(self, provider: LLMProvider, fallbacks=()):
         self._provider = provider
+        self._fallbacks = tuple(fallbacks or ())
 
     @property
     def model(self):
@@ -482,14 +502,7 @@ class BudgetedLLMProvider(LLMProvider):
 
     @property
     def provider_name(self):
-        cls = type(self._provider).__name__
-        if cls.startswith("OpenAI"):
-            return "openai"
-        if cls.startswith("Groq"):
-            return "groq"
-        if cls.startswith("Local"):
-            return "local"
-        return cls.replace("LLMProvider", "").lower() or "unknown"
+        return _provider_name(self._provider)
 
     @property
     def default_params(self):
@@ -577,11 +590,12 @@ class BudgetedLLMProvider(LLMProvider):
             "AIBudgetError": AIBudgetError,
         }
 
-    def _finish(self, context, text, operation_type):
+    def _finish(self, context, text, operation_type, provider=None):
+        provider = provider or self._provider
         if not context or context.get("account") is None:
             return text
         actual = 0
-        getter = getattr(self._provider, "get_last_token_usage", None)
+        getter = getattr(provider, "get_last_token_usage", None)
         if callable(getter):
             try:
                 actual = int(getter() or 0)
@@ -595,8 +609,8 @@ class BudgetedLLMProvider(LLMProvider):
                 context["attribution_user"],
                 context["reservation"],
                 actual,
-                self.provider_name,
-                self.model,
+                _provider_name(provider),
+                getattr(provider, "model", "unknown"),
                 operation_type,
             )
         except Exception:
@@ -604,8 +618,8 @@ class BudgetedLLMProvider(LLMProvider):
             # user-visible error. The next successful call will still be gated.
             logger.exception(
                 "failed to finalize AI usage provider=%s model=%s",
-                self.provider_name,
-                self.model,
+                _provider_name(provider),
+                getattr(provider, "model", "unknown"),
             )
         self.last_token_usage = actual
         return text
@@ -617,17 +631,40 @@ class BudgetedLLMProvider(LLMProvider):
             except Exception:
                 logger.exception("failed to release AI budget reservation")
 
+    def _dispatch(self, call, context, operation_type):
+        """Run ``call`` on the active provider, then on each fallback.
+
+        One attempt per provider. The budget reservation stays held until a
+        provider answers; if all fail it is released and the last error is
+        re-raised, so callers see the real failure rather than a silent empty
+        answer.
+        """
+        last_error = None
+        for provider in (self._provider,) + self._fallbacks:
+            try:
+                text = call(provider)
+            except Exception as exc:  # noqa: BLE001 - a dead provider is skipped
+                last_error = exc
+                logger.warning(
+                    "AI provider %s failed (%s); trying the next",
+                    type(provider).__name__,
+                    exc,
+                )
+                continue
+            return self._finish(context, text, operation_type, provider)
+        self._fail(context)
+        raise last_error
+
     def chat(self, messages, params=None, *, actor=None, organization=None,
              operation_type="ai_chat"):
         account, context = self._begin(
             messages, params, actor, organization, operation_type
         )
-        try:
-            text = self._provider.chat(messages, context["params"])
-        except Exception:
-            self._fail(context)
-            raise
-        return self._finish(context, text, operation_type)
+        return self._dispatch(
+            lambda provider: provider.chat(messages, context["params"]),
+            context,
+            operation_type,
+        )
 
     def generate(self, prompt, context=None, params=None, *, actor=None,
                  organization=None, operation_type="ai_chat"):
@@ -642,12 +679,11 @@ class BudgetedLLMProvider(LLMProvider):
         _, prepared = self._begin(
             messages, params, actor, organization, operation_type
         )
-        try:
-            text = self._provider.generate(prompt, context, prepared["params"])
-        except Exception:
-            self._fail(prepared)
-            raise
-        return self._finish(prepared, text, operation_type)
+        return self._dispatch(
+            lambda provider: provider.generate(prompt, context, prepared["params"]),
+            prepared,
+            operation_type,
+        )
 
     def get_last_token_usage(self) -> int:
         return int(getattr(self, "last_token_usage", 0) or 0)
@@ -698,10 +734,16 @@ class AIProviderManager:
 
         db_llm = resolve_llm_provider()
         if db_llm is not None:
-            self._llm_provider = BudgetedLLMProvider(db_llm)
+            primary_llm = db_llm
         else:
             logger.info("No DB LLM config; falling back to env")
-            self._llm_provider = BudgetedLLMProvider(self._create_llm_provider())
+            primary_llm = self._create_llm_provider()
+        self._llm_provider = BudgetedLLMProvider(
+            primary_llm,
+            fallbacks=self._create_fallback_llm_providers(
+                _provider_name(primary_llm)
+            ),
+        )
 
         db_emb = resolve_embedding_provider()
         if db_emb is not None:
@@ -762,6 +804,57 @@ class AIProviderManager:
 
         else:
             raise ValueError(f"Unsupported AI provider: {provider}")
+
+    def _create_fallback_llm_providers(self, active_name):
+        """Other LLM providers with a key, tried in order when the active fails.
+
+        Only genuinely configured providers are included: no key or no model
+        means it is skipped, and a provider whose client cannot be built is
+        logged rather than allowed to break initialization.
+        """
+        candidates = (
+            (
+                "openai",
+                self.config.OPENAI_API_KEY,
+                self.config.OPENAI_MODEL or self.config.AI_GENERATION_MODEL,
+                lambda model: OpenAILLMProvider(
+                    api_key=self.config.OPENAI_API_KEY,
+                    model=model,
+                    timeout=self.config.AI_TIMEOUT,
+                ),
+            ),
+            (
+                "groq",
+                self.config.GROQ_API_KEY,
+                self.config.GROQ_MODEL or self.config.AI_GENERATION_MODEL,
+                lambda model: GroqLLMProvider(
+                    api_key=self.config.GROQ_API_KEY,
+                    model=model,
+                    timeout=self.config.AI_TIMEOUT,
+                ),
+            ),
+            (
+                "openrouter",
+                self.config.OPENROUTER_API_KEY,
+                self.config.OPENROUTER_MODEL,
+                lambda model: OpenRouterLLMProvider(
+                    api_key=self.config.OPENROUTER_API_KEY,
+                    model=model,
+                    timeout=self.config.AI_TIMEOUT,
+                ),
+            ),
+        )
+        providers = []
+        for name, key, model, factory in candidates:
+            if not key or not model or name == active_name:
+                continue
+            try:
+                providers.append(factory(model))
+            except Exception:  # noqa: BLE001 - a fallback is optional by nature
+                logger.debug(
+                    "could not build fallback provider %s", name, exc_info=True
+                )
+        return providers
 
     def _create_embedding_provider(self) -> EmbeddingProvider:
         """Create embedding provider based on configuration"""

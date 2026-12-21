@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import { getUploadUrl } from "../../utils/auth";
 import { api } from "../../utils/apiClient";
+import { copyText, shareOrCopy } from "../../utils/share";
 import {
   FiPlus,
   FiEdit2,
@@ -275,10 +276,21 @@ const ShareableProfiles = () => {
     } catch (err) { toast.error(err.message || "Failed to delete"); }
   };
 
-  const copyProfileLink = (slug) => {
+  const copyProfileLink = async (slug) => {
     const url = `${window.location.origin}/${slug}`;
-    navigator.clipboard.writeText(url);
-    toast.success("Link copied!");
+    if (await copyText(url)) toast.success("Link copied!");
+    else toast.error("Could not copy the link");
+  };
+
+  const shareProfile = async (profile) => {
+    const url = `${window.location.origin}/${profile.slug}`;
+    const result = await shareOrCopy({
+      title: `My profile /${profile.slug}`,
+      url,
+    });
+    if (result === "shared") toast.success("Shared!");
+    else if (result === "copied") toast.success("Link copied!");
+    else if (result === "failed") toast.error("Could not share the link");
   };
 
   const toggleProfileStatus = async (profile) => {
@@ -366,6 +378,9 @@ const ShareableProfiles = () => {
               </div>
               <div className="px-3 py-3 bg-gray-50 border-t border-gray-100 flex flex-wrap gap-1.5">
                 <button onClick={() => copyProfileLink(profile.slug)} className="inline-flex items-center gap-1.5 text-xs bg-white border border-gray-200 px-2.5 py-1.5 hover:bg-gray-50 font-medium"><FiCopy className="w-3 h-3" /> Copy</button>
+                {typeof navigator !== "undefined" && navigator.share && (
+                  <button onClick={() => shareProfile(profile)} className="inline-flex items-center gap-1.5 text-xs bg-white border border-gray-200 px-2.5 py-1.5 hover:bg-gray-50 font-medium"><FiShare2 className="w-3 h-3" /> Share</button>
+                )}
                 <button onClick={() => { setAnalyticsProfile(profile); setShowAnalyticsModal(true); }} className="inline-flex items-center gap-1.5 text-xs bg-blue-600 text-white px-2.5 py-1.5 hover:bg-blue-700 font-medium"><FiBarChart2 className="w-3 h-3" /> Stats</button>
                 <button onClick={() => setEditingProfile(profile)} className="inline-flex items-center gap-1.5 text-xs bg-white border border-gray-200 px-2.5 py-1.5 hover:bg-gray-50 font-medium"><FiEdit2 className="w-3 h-3" /> Edit</button>
                 <button onClick={() => toggleProfileStatus(profile)} className={`inline-flex items-center gap-1.5 text-xs border px-2.5 py-1.5 font-medium ${profile.is_active ? "bg-white text-red-600 border-red-200 hover:bg-red-50" : "bg-white text-green-600 border-green-200 hover:bg-green-50"}`}>{profile.is_active ? <><FiEyeOff className="w-3 h-3" /> Off</> : <><FiEye className="w-3 h-3" /> On</>}</button>

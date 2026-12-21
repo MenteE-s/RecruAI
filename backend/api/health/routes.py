@@ -220,6 +220,28 @@ def health_scheduler():
     return jsonify(health), (200 if health["healthy"] else 503)
 
 
+@api_bp.route("/health/auth-metrics", methods=["GET"])
+def health_auth_metrics():
+    """Daily auth counters and threshold breaches (ops token / superadmin)."""
+    from datetime import datetime
+
+    from ...utils.auth_metrics import ALERT_THRESHOLDS, breaches, snapshot
+
+    denied = _require_ops_token()
+    if denied:
+        return denied
+
+    counters = snapshot()
+    breached = breaches(counters)
+    return jsonify({
+        "date": datetime.utcnow().strftime("%Y-%m-%d"),
+        "counters": counters,
+        "thresholds": ALERT_THRESHOLDS,
+        "breaches": breached,
+        "alert": bool(breached),
+    }), 200
+
+
 @api_bp.route("/health", methods=["GET"])
 def health_check():
     """Liveness: the process can serve and reach the database."""

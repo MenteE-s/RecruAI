@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import MenteeLoader from "../../components/ui/MenteeLoader";
 import ErrorState from "../../components/ui/ErrorState";
+import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import { getCurrentUserId, postPath } from "../../utils/auth";
 import { api } from "../../utils/apiClient";
 import { formatDate } from "../../utils/timezone";
@@ -69,6 +70,7 @@ export default function Jobs() {
   const [timeline, setTimeline] = useState({});
   const [loadError, setLoadError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [cancelTarget, setCancelTarget] = useState(null);
 
   const toggleTimeline = async (applicationId) => {
     const current = timeline[applicationId];
@@ -162,7 +164,6 @@ export default function Jobs() {
   };
 
   const handleCancelApplication = async (applicationId) => {
-    if (!window.confirm("Are you sure you want to cancel this job application?")) return;
     setCancelling(applicationId);
     try {
       await api.del(`/api/applied-jobs/${applicationId}`);
@@ -406,7 +407,7 @@ export default function Jobs() {
                           <div className="hidden lg:flex flex-col gap-2 shrink-0 w-[160px]">
                             <button onClick={() => navigate(postPath(job))} className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors"><FiEye className="w-4 h-4" /> View details</button>
                             {application.status !== "accepted" && application.status !== "rejected" && application.status !== "withdrawn" ? (
-                              <button onClick={() => handleCancelApplication(application.id)} disabled={cancelling === application.id} className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-white text-red-600 border border-red-200 text-sm font-medium hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"><FiTrash2 className="w-4 h-4" />{cancelling === application.id ? "Cancelling…" : "Cancel"}</button>
+                              <button onClick={() => setCancelTarget(application.id)} disabled={cancelling === application.id} className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-white text-red-600 border border-red-200 text-sm font-medium hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"><FiTrash2 className="w-4 h-4" />{cancelling === application.id ? "Cancelling…" : "Cancel"}</button>
                             ) : (
                               <span className="w-full inline-flex items-center justify-center px-4 py-2.5 bg-gray-50 text-gray-500 border border-gray-200 text-xs font-medium">{meta.label}</span>
                             )}
@@ -453,7 +454,7 @@ export default function Jobs() {
                         <div className="mt-4 flex lg:hidden gap-2">
                           <button onClick={() => navigate(postPath(job))} className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"><FiEye className="w-4 h-4" /> View</button>
                           {application.status !== "accepted" && application.status !== "rejected" && application.status !== "withdrawn" && (
-                            <button onClick={() => handleCancelApplication(application.id)} disabled={cancelling === application.id} className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-white text-red-600 border border-red-200 text-sm font-medium disabled:opacity-50"><FiTrash2 className="w-4 h-4" />{cancelling === application.id ? "…" : "Cancel"}</button>
+                            <button onClick={() => setCancelTarget(application.id)} disabled={cancelling === application.id} className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-white text-red-600 border border-red-200 text-sm font-medium disabled:opacity-50"><FiTrash2 className="w-4 h-4" />{cancelling === application.id ? "…" : "Cancel"}</button>
                           )}
                         </div>
                       </div>
@@ -465,6 +466,19 @@ export default function Jobs() {
           </>
         )}
       </div>
+      <ConfirmDialog
+        open={cancelTarget !== null}
+        danger
+        title="Withdraw this application?"
+        message="The employer keeps your submitted application on record, but you will no longer be considered for this job."
+        confirmLabel="Withdraw application"
+        onCancel={() => setCancelTarget(null)}
+        onConfirm={() => {
+          const id = cancelTarget;
+          setCancelTarget(null);
+          handleCancelApplication(id);
+        }}
+      />
     </DashboardLayout>
   );
 }

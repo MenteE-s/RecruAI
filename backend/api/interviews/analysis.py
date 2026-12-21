@@ -6,6 +6,13 @@ from ...models import Interview, InterviewAnalysis, Message, ConversationMessage
 from ...ai_service import get_ai_service
 from ...utils.ai_budget import AIBudgetError
 from ...utils.prompt_safety import UNTRUSTED_GUARD, redact_pii, wrap_untrusted
+from ...utils.prompt_registry import register_prompt
+
+register_prompt(
+    "interview.analysis",
+    "2026-12-19",
+    "Rubric JSON analysis of an interview conversation.",
+)
 from ...utils.org_permissions import (
     ANALYTICS_VIEW,
     INTERVIEWS_MANAGE,
