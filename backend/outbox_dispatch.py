@@ -104,7 +104,9 @@ def _create_notification(payload: dict) -> None:
         **(payload.get("extra") or {}),
     )
     db.session.add(notification)
-    db.session.commit()
+    # No commit here: the worker marks the outbox row done and commits both
+    # together, so a crash before that leaves neither behind and a retry
+    # cannot create a duplicate notification.
 
 
 def dispatch(event) -> None:

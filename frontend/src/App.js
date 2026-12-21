@@ -13,6 +13,7 @@ import {
 } from "react-router-dom";
 import "./App.css";
 import { ToastProvider, useToast } from "./components/ui/ToastContext";
+import { ThemeProvider } from "./components/theme/ThemeContext";
 import ErrorBoundary from "./components/ErrorBoundary";
 import ProtectedRoute from "./components/ProtectedRoute";
 import PageManagerLayout from "./components/page/PageManagerLayout";
@@ -297,6 +298,7 @@ function AuthExpiryRedirect() {
 function App() {
   return (
     <Router>
+      <ThemeProvider>
       <ToastProvider>
         <AuthVerifier />
         <AuthExpiryRedirect />
@@ -903,6 +905,7 @@ function App() {
         </Suspense>
         </ErrorBoundary>
       </ToastProvider>
+      </ThemeProvider>
     </Router>
   );
 }

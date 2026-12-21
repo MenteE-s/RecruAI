@@ -1,1 +1,1 @@
-from . import routes  # noqa: E402, F401
+from . import routes, analytics  # noqa: E402, F401

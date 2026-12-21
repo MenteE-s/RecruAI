@@ -12,6 +12,20 @@ html {
   --brand-hue: 147;
 }
 
+/* Semantic theme tokens. RGB triplets so Tailwind opacity modifiers
+   (bg-surface/95) keep working; the .dark class is set by ThemeContext. */
+:root {
+  --surface-rgb: 255 255 255;
+  --ink-rgb: 23 23 23;
+  --line-rgb: 229 229 229;
+}
+
+.dark {
+  --surface-rgb: 10 10 10;
+  --ink-rgb: 245 245 245;
+  --line-rgb: 38 38 38;
+}
+
 body {
   font-family: "Geist", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 1rem;

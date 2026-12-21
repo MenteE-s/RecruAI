@@ -1,3 +1,4 @@
+import { useId } from "react";
 import Modal from "./Modal";
 import { FiX } from "react-icons/fi";
 import CompanySearchInput from "./CompanySearchInput";
@@ -168,17 +169,23 @@ const itemConfigs = {
 };
 
 export default function ItemModal({ isOpen, onClose, itemType, itemData, onSave, saving }) {
+  const titleId = useId();
   const config = itemConfigs[itemType];
   if (!isOpen || !config) return null;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose}>
+    <Modal isOpen={isOpen} onClose={onClose} labelledBy={titleId}>
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-xl font-bold text-gray-900">
+        <h2 id={titleId} className="text-xl font-bold text-gray-900">
           {itemData ? `Edit ${config.title}` : `Add ${config.title}`}
         </h2>
-        <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
-          <FiX size={20} />
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="text-gray-400 hover:text-gray-600"
+        >
+          <FiX aria-hidden size={20} />
         </button>
       </div>
       <form
@@ -200,13 +207,16 @@ export default function ItemModal({ isOpen, onClose, itemType, itemData, onSave,
           onSave(data);
         }}>
         <div className="space-y-4">
-          {config.fields.map((field) => (
+          {config.fields.map((field) => {
+            const fieldId = `item-${field.name}`;
+            return (
             <div key={field.name}>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label htmlFor={fieldId} className="block text-sm font-medium text-gray-700 mb-1">
                 {field.label} {field.required && "*"}
               </label>
               {field.type === "company-search" ? (
                 <CompanySearchInput
+                  id={fieldId}
                   name={field.name}
                   defaultCompany={itemData?.[field.name] || ""}
                   defaultOrg={itemData?.organization || null}
@@ -214,6 +224,7 @@ export default function ItemModal({ isOpen, onClose, itemType, itemData, onSave,
                 />
               ) : field.type === "textarea" ? (
                 <textarea
+                  id={fieldId}
                   name={field.name}
                   defaultValue={itemData?.[field.name] || ""}
                   className="w-full p-2 bg-white border border-gray-300 rounded text-gray-900 placeholder-gray-400 focus:ring-2 focus:ring-blue-500"
@@ -222,6 +233,7 @@ export default function ItemModal({ isOpen, onClose, itemType, itemData, onSave,
                 />
               ) : field.type === "select" ? (
                 <select
+                  id={fieldId}
                   name={field.name}
                   defaultValue={itemData?.[field.name] || ""}
                   className="w-full p-2 bg-white border border-gray-300 rounded text-gray-900 focus:ring-2 focus:ring-blue-500"
@@ -233,6 +245,7 @@ export default function ItemModal({ isOpen, onClose, itemType, itemData, onSave,
                 </select>
               ) : field.type === "checkbox" ? (
                 <input
+                  id={fieldId}
                   type="checkbox"
                   name={field.name}
                   defaultChecked={itemData?.[field.name] || false}
@@ -240,6 +253,7 @@ export default function ItemModal({ isOpen, onClose, itemType, itemData, onSave,
                 />
               ) : (
                 <input
+                  id={fieldId}
                   type={field.type || "text"}
                   name={field.name}
                   defaultValue={itemData?.[field.name] || ""}
@@ -248,14 +262,20 @@ export default function ItemModal({ isOpen, onClose, itemType, itemData, onSave,
                 />
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
         <div className="flex gap-3 justify-end mt-6">
           <button type="button" onClick={onClose} className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50">
             Cancel
           </button>
-          <button type="submit" disabled={saving} className="px-4 py-2 bg-blue-700 text-white rounded-lg hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed">
-            {saving ? <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div> : itemData ? "Update" : "Add"}
+          <button type="submit" disabled={saving} aria-busy={saving} className="px-4 py-2 bg-blue-700 text-white rounded-lg hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed">
+            {saving ? (
+              <>
+                <span className="sr-only">Saving</span>
+                <div aria-hidden className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+              </>
+            ) : itemData ? "Update" : "Add"}
           </button>
         </div>
       </form>

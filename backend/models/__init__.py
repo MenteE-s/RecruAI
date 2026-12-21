@@ -65,6 +65,7 @@ from .plan import Plan
 from .user_mfa import UserMFA
 from .profile_slug_history import ProfileSlugHistory
 from .embedding_refresh import EmbeddingRefresh
+from .resume_snapshot import ResumeSnapshot
 
 __all__ = [
     "User",
@@ -73,6 +74,7 @@ __all__ = [
     "UserMFA",
     "ProfileSlugHistory",
     "EmbeddingRefresh",
+    "ResumeSnapshot",
     "Organization",
     "OrganizationInvitation",
     "TeamMember",

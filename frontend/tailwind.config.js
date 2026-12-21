@@ -1,9 +1,27 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: ["./src/**/*.{html,js,jsx}"],
+  // The app toggles a `dark` class on <html> (ThemeContext), so dark variants
+  // must follow that class - the media strategy ignored the in-app toggle.
+  darkMode: "class",
   theme: {
     extend: {
       colors: {
+        // Semantic tokens (values in src/index.css flip with the theme). The
+        // 3001 components are written against these; before they existed the
+        // classes generated no CSS at all.
+        surface: "rgb(var(--surface-rgb) / <alpha-value>)",
+        ink: "rgb(var(--ink-rgb) / <alpha-value>)",
+        line: "rgb(var(--line-rgb) / <alpha-value>)",
+        brand: "hsl(var(--brand-hue) 100% 26.5% / <alpha-value>)",
+        "brand-action": "hsl(var(--brand-hue) 100% 22% / <alpha-value>)",
+        "brand-text": "hsl(var(--brand-hue) 100% 26.5% / <alpha-value>)",
+        // Near-white steps the 3001 components use for dark surfaces; Tailwind's
+        // default gray scale starts at 50.
+        gray: {
+          0: "#ffffff",
+          25: "#fcfcfc",
+        },
         // MenteE brand (menteeai.org): monochrome charcoal. The app's brand
         // utilities are `blue-*` (primary) and `indigo-*` (secondary), so both
         // scales render charcoal — every bg-blue-600 button, text-blue-600
@@ -91,6 +109,12 @@ module.exports = {
       fontFamily: {
         sans: ['Geist', 'system-ui', 'sans-serif'],
         display: ['Geist', 'system-ui', 'sans-serif'],
+      },
+      boxShadow: {
+        // The 3001 elevation scale: quiet, neutral, no colored glow.
+        s5: "0 1px 2px rgba(16, 24, 40, 0.05)",
+        s10: "0 1px 3px rgba(16, 24, 40, 0.08), 0 1px 2px rgba(16, 24, 40, 0.04)",
+        s15: "0 4px 12px rgba(16, 24, 40, 0.08)",
       },
       animation: {
         'fade-in': 'fadeIn 0.8s ease-in-out',

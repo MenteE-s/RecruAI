@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import MenteeLoader from "../../components/ui/MenteeLoader";
+import ErrorState from "../../components/ui/ErrorState";
 import { getCurrentUserId, postPath } from "../../utils/auth";
 import { api } from "../../utils/apiClient";
 import { formatDate } from "../../utils/timezone";
@@ -64,6 +65,45 @@ export default function Jobs() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [cancelling, setCancelling] = useState(null);
+  // application id -> { open, loading, rows, error }
+  const [timeline, setTimeline] = useState({});
+  const [loadError, setLoadError] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const toggleTimeline = async (applicationId) => {
+    const current = timeline[applicationId];
+    if (current?.open) {
+      setTimeline((prev) => ({ ...prev, [applicationId]: { ...current, open: false } }));
+      return;
+    }
+    setTimeline((prev) => ({
+      ...prev,
+      [applicationId]: {
+        open: true,
+        loading: !current?.rows,
+        rows: current?.rows || [],
+        error: null,
+      },
+    }));
+    if (current?.rows) return;
+    try {
+      const data = await api.get(`/api/applications/${applicationId}/history`);
+      setTimeline((prev) => ({
+        ...prev,
+        [applicationId]: { open: true, loading: false, rows: data.history || [] },
+      }));
+    } catch (error) {
+      setTimeline((prev) => ({
+        ...prev,
+        [applicationId]: {
+          open: true,
+          loading: false,
+          rows: [],
+          error: error.message || "Could not load the timeline",
+        },
+      }));
+    }
+  };
 
   useEffect(() => {
     const load = async () => {
@@ -72,18 +112,18 @@ export default function Jobs() {
         const userId = await getCurrentUserId();
         if (!userId) return;
         const [saved, applied, apps] = await Promise.all([
-          api.get(`/api/saved-jobs/user/${userId}`).catch(() => null),
-          api.get(`/api/applied-jobs/user/${userId}`).catch(() => null),
-          api.get(`/api/applications/user/${userId}`).catch(() => null),
+          api.get(`/api/saved-jobs/user/${userId}`),
+          api.get(`/api/applied-jobs/user/${userId}`),
+          api.get(`/api/applications/user/${userId}`),
         ]);
-        if (saved) setSavedJobs(saved);
-        if (applied) setAppliedJobs(applied);
-        if (apps) {
-          const applications = apps.data || apps;
-          if (Array.isArray(applications)) setAppliedPostIds(new Set(applications.map((app) => app.post_id)));
-        }
+        setSavedJobs(saved || []);
+        setAppliedJobs(applied || []);
+        const applications = apps?.data || apps;
+        if (Array.isArray(applications)) setAppliedPostIds(new Set(applications.map((app) => app.post_id)));
+        setLoadError(null);
       } catch (e) {
-        console.error("Error loading jobs:", e);
+        // An empty list and a failed request must not look the same.
+        setLoadError(e.message || "Could not load your jobs");
       } finally {
         setLoading(false);
       }
@@ -95,7 +135,7 @@ export default function Jobs() {
     };
     socketService.on("application_stage_changed", handleStageChange);
     return () => socketService.off("application_stage_changed", handleStageChange);
-  }, []);
+  }, [reloadKey]);
 
   const setTab = (t) => setParams(t === "applied" ? { tab: "applied" } : {});
 
@@ -215,6 +255,12 @@ export default function Jobs() {
           <div className="bg-white border border-gray-200 rounded-lg p-6 text-center shadow-sm">
             <MenteeLoader size={52} text="Loading jobs…" />
           </div>
+        ) : loadError ? (
+          <ErrorState
+            title="Could not load your jobs"
+            message={loadError}
+            onRetry={() => setReloadKey((key) => key + 1)}
+          />
         ) : tab === "saved" ? (
           savedFiltered.length === 0 ? (
             <div className="bg-white border border-gray-200 p-12 text-center">
@@ -365,6 +411,44 @@ export default function Jobs() {
                               <span className="w-full inline-flex items-center justify-center px-4 py-2.5 bg-gray-50 text-gray-500 border border-gray-200 text-xs font-medium">{meta.label}</span>
                             )}
                           </div>
+                        </div>
+                        <div className="mt-4">
+                          <button
+                            type="button"
+                            onClick={() => toggleTimeline(application.id)}
+                            aria-expanded={Boolean(timeline[application.id]?.open)}
+                            aria-controls={`timeline-${application.id}`}
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-gray-900 transition-colors"
+                          >
+                            <FiClock className="w-3.5 h-3.5" />
+                            {timeline[application.id]?.open ? "Hide timeline" : "Timeline"}
+                          </button>
+                          {timeline[application.id]?.open && (
+                            <div id={`timeline-${application.id}`} className="mt-3 border-t border-gray-100 pt-3">
+                              {timeline[application.id].loading ? (
+                                <p className="text-xs text-gray-500">Loading…</p>
+                              ) : timeline[application.id].error ? (
+                                <p className="text-xs text-red-600">{timeline[application.id].error}</p>
+                              ) : timeline[application.id].rows.length === 0 ? (
+                                <p className="text-xs text-gray-500">No stage changes recorded yet.</p>
+                              ) : (
+                                <ol className="space-y-2">
+                                  {timeline[application.id].rows.map((row) => (
+                                    <li key={row.id} className="flex flex-wrap items-center gap-2 text-xs">
+                                      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-blue-600 shrink-0" />
+                                      <span className="text-gray-400 shrink-0">{formatDate(row.created_at)}</span>
+                                      <span className="text-gray-700">
+                                        {(row.from_stage || row.from_status || "applied").replace(/_/g, " ")}
+                                        {" → "}
+                                        {(row.to_stage || row.to_status || "updated").replace(/_/g, " ")}
+                                      </span>
+                                      <span className="text-gray-400">by {row.source || "system"}</span>
+                                    </li>
+                                  ))}
+                                </ol>
+                              )}
+                            </div>
+                          )}
                         </div>
                         <div className="mt-4 flex lg:hidden gap-2">
                           <button onClick={() => navigate(postPath(job))} className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"><FiEye className="w-4 h-4" /> View</button>
