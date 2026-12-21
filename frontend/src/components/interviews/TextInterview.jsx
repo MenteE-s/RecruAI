@@ -3,6 +3,7 @@ import SafeMarkdown from "../ui/SafeMarkdown";
 import ThinkingDisplay from "./ThinkingDisplay";
 import { formatTime as formatTimeTz } from "../../utils/timezone";
 import { api } from "../../utils/apiClient";
+import { draftKey, loadDraft, saveDraft } from "../../utils/draft";
 
 const TextInterview = ({
   interviewId,
@@ -17,12 +18,29 @@ const TextInterview = ({
   showThinking = false,
   setShowThinking = () => {},
 }) => {
-  const [newMessage, setNewMessage] = useState("");
+  const answerKey = draftKey("interview-answer", interviewId);
+  // Restore a draft lost to a reload; cleared automatically once sent.
+  const [newMessage, setNewMessage] = useState(() => loadDraft(answerKey));
+  const loadedKey = useRef(answerKey);
   const [isTyping] = useState(false);
   const [timeRemaining, setTimeRemaining] = useState(null);
   const [isInterviewCompleted, setIsInterviewCompleted] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
   const messagesEndRef = useRef(null);
+
+  // Save first: on an interview change it must see the old key before the
+  // load effect below updates loadedKey, so stale text is never written under
+  // the new interview's key.
+  useEffect(() => {
+    if (loadedKey.current === answerKey) saveDraft(answerKey, newMessage);
+  }, [answerKey, newMessage]);
+
+  useEffect(() => {
+    if (loadedKey.current !== answerKey) {
+      loadedKey.current = answerKey;
+      setNewMessage(loadDraft(answerKey));
+    }
+  }, [answerKey]);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });

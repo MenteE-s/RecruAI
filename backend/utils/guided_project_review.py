@@ -18,6 +18,14 @@ model's hours: one source of truth for every number a learner is shown.
 import re
 from typing import Dict, List, Optional
 
+from .prompt_registry import register_prompt
+
+register_prompt(
+    "guided_project.review",
+    "2026-12-19",
+    "Per-criterion verdicts over a learner submission with verified quotes.",
+)
+
 # A verdict the model is allowed to use. Anything else is treated as unknown and
 # therefore not met — a free-text field is not a controlled vocabulary.
 VERDICT_MET = "met"

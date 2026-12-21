@@ -254,6 +254,9 @@ def refresh_session():
         if age > _reuse_grace_seconds():
             _revoke_family(row.family_id, now)
             db.session.commit()
+            from ...utils.auth_metrics import increment
+
+            increment("refresh_reuse")
             try:
                 from ...utils.security_alerts import maybe_alert
 

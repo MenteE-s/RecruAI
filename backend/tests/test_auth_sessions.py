@@ -271,3 +271,6 @@ def test_failed_logins_lock_the_account(client, make_user):
     locked = _login(client, user.email, "TestPass123")
     assert locked.status_code == 423
     assert "locked" in locked.get_json()["error"].lower()
+    # The client can count down instead of showing a dead end.
+    assert locked.get_json()["retry_after"] > 0
+    assert locked.get_json()["locked_until"]

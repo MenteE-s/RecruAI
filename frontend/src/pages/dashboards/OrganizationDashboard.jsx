@@ -5,6 +5,7 @@ import ApplicantCard from "../../components/org/ApplicantCard";
 import { api } from "../../utils/apiClient";
 import { useToast } from "../../components/ui/ToastContext";
 import MenteeLoader from "../../components/ui/MenteeLoader";
+import OnboardingChecklist from "../../components/onboarding/OnboardingChecklist";
 import { formatDate } from "../../utils/timezone";
 import {
   FiBriefcase,
@@ -363,6 +364,7 @@ export default function OrganizationDashboard() {
         {/* Middle column — latest applicants stream */}
         <main className="lg:col-span-6 order-1 lg:order-2">
           <div className="w-full space-y-2.5">
+            <OnboardingChecklist />
             <div className="flex items-center gap-2 justify-between">
               <div className="min-w-0">
                 <h1 className="text-base font-bold text-gray-900 tracking-tight">Latest applicants</h1>

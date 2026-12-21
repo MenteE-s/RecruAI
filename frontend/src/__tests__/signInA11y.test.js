@@ -41,3 +41,33 @@ test("a failed sign-in is announced and described by the fields", async () => {
     expect(field).toHaveAttribute("aria-describedby", "signin-error");
   }
 });
+
+test("an expired session is explained on the sign-in page", async () => {
+  window.history.pushState({}, "", "/signin?expired=1");
+  try {
+    renderSignIn();
+
+    expect(
+      await screen.findByText(/session expired or was revoked/i)
+    ).toBeInTheDocument();
+  } finally {
+    window.history.pushState({}, "", "/");
+  }
+});
+
+test("a lockout shows a countdown instead of a dead end", async () => {
+  api.post.mockRejectedValue({
+    status: 423,
+    message: "Account is temporarily locked",
+    payload: { retry_after: 90 },
+  });
+  renderSignIn();
+
+  userEvent.type(screen.getByLabelText("Email"), "locked@example.com");
+  userEvent.type(screen.getByLabelText("Password"), "wrong-password");
+  userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+  expect(
+    await screen.findByRole("button", { name: /Try again in 1:30/ })
+  ).toBeDisabled();
+});

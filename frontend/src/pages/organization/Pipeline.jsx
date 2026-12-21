@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import { getCurrentUser } from "../../utils/auth";
 import { api } from "../../utils/apiClient";
 import { formatDate } from "../../utils/timezone";
+import { moveBetweenStages } from "../../utils/pipelineMove";
 import socketService from "../../utils/socket";
 import { FiBriefcase, FiBarChart2 } from "react-icons/fi";
 
@@ -11,6 +12,8 @@ export default function Pipeline() {
   const [loading, setLoading] = useState(true);
   const [selectedPost, setSelectedPost] = useState(null);
   const [orgId, setOrgId] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const dragRef = useRef(null);
 
   useEffect(() => {
     getCurrentUser().then((u) => { if (u?.organization_id) setOrgId(u.organization_id); else setLoading(false); });
@@ -45,11 +48,46 @@ export default function Pipeline() {
     return () => { socketService.off("application_stage_changed", handleUpdate); socketService.off("application_created", handleUpdate); };
   }, [fetchPipelineData]);
 
-  const updatePipelineStage = async (applicationId, newStage) => {
+  const stageLabel = (key) =>
+    pipelineStages.find((stage) => stage.key === key)?.label || key;
+
+  const applyMoveLocally = (applicationId, fromStage, toStage) => {
+    setPipelineData((prev) =>
+      prev.map((item) =>
+        item.post.id === selectedPost
+          ? {
+              ...item,
+              stages: moveBetweenStages(
+                item.stages, applicationId, fromStage, toStage
+              ),
+            }
+          : item
+      )
+    );
+  };
+
+  // Optimistic move: the board updates immediately and is restored if the
+  // server refuses (the state machine owns what is allowed).
+  const moveApplication = async (applicationId, fromStage, toStage) => {
+    if (fromStage === toStage) return;
+    const previous = pipelineData;
+    applyMoveLocally(applicationId, fromStage, toStage);
     try {
-      await api.put(`/api/pipeline/application/${applicationId}/stage`, { pipeline_stage: newStage });
-      fetchPipelineData();
-    } catch (e) { console.error(e); }
+      await api.put(`/api/pipeline/application/${applicationId}/stage`, {
+        pipeline_stage: toStage,
+      });
+      setNotice({
+        tone: "info",
+        text: `Candidate moved to ${stageLabel(toStage)}.`,
+        undo: { applicationId, fromStage: toStage, toStage: fromStage },
+      });
+    } catch (e) {
+      setPipelineData(previous);
+      setNotice({
+        tone: "error",
+        text: e.message || "That move is not allowed.",
+      });
+    }
   };
 
   const getCurrentPostData = () => pipelineData.find((item) => item.post.id === selectedPost) || null;
@@ -57,13 +95,31 @@ export default function Pipeline() {
     const { application } = candidate;
     const user = application.user;
     return (
-      <div key={application.id} className="bg-white border border-gray-200 p-3 hover:border-gray-300 hover:shadow-sm transition-all">
+      <div
+        key={application.id}
+        draggable
+        onDragStart={(event) => {
+          dragRef.current = { applicationId: application.id, fromStage: currentStage };
+          event.dataTransfer.effectAllowed = "move";
+        }}
+        onDragEnd={() => {
+          dragRef.current = null;
+        }}
+        className="cursor-grab bg-white border border-gray-200 p-3 hover:border-gray-300 hover:shadow-sm transition-all active:cursor-grabbing"
+      >
         <p className="text-sm font-medium text-gray-900 truncate">{user.name || "Anonymous"}</p>
         <p className="text-xs text-gray-500 truncate">{user.email}</p>
         <p className="text-xs text-gray-400 mt-1">Applied {formatDate(application.applied_at)}</p>
         <div className="mt-2 flex flex-wrap gap-1">
           {pipelineStages.slice(0, 5).map((stage) => (
-            <button key={stage.key} onClick={() => updatePipelineStage(application.id, stage.key)} className={`w-6 h-6 flex items-center justify-center text-xs border ${currentStage === stage.key ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"}`} title={stage.label}>
+            <button
+              key={stage.key}
+              onClick={() => moveApplication(application.id, currentStage, stage.key)}
+              disabled={currentStage === stage.key}
+              aria-label={`Move ${user.name || "candidate"} to ${stage.label}`}
+              className={`w-6 h-6 flex items-center justify-center text-xs border ${currentStage === stage.key ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"}`}
+              title={stage.label}
+            >
               {stage.icon}
             </button>
           ))}
@@ -132,6 +188,39 @@ export default function Pipeline() {
         </div>
       )}
 
+      {notice && (
+        <div
+          role="status"
+          className={`mb-4 flex flex-wrap items-center gap-3 border px-4 py-2.5 text-sm ${
+            notice.tone === "error"
+              ? "border-red-200 bg-red-50 text-red-700"
+              : "border-blue-200 bg-blue-50 text-blue-700"
+          }`}
+        >
+          <span className="flex-1">{notice.text}</span>
+          {notice.undo && (
+            <button
+              type="button"
+              onClick={() => {
+                const undo = notice.undo;
+                moveApplication(undo.applicationId, undo.fromStage, undo.toStage);
+              }}
+              className="font-medium underline underline-offset-4"
+            >
+              Undo
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Dismiss message"
+            className="text-current opacity-60 hover:opacity-100"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {currentPostData ? (
         <div className="space-y-6">
           <div className="bg-white border border-gray-200 p-6">
@@ -141,7 +230,22 @@ export default function Pipeline() {
               {pipelineStages.map((stage) => {
                 const candidates = currentPostData.stages[stage.key] || [];
                 return (
-                  <div key={stage.key} className={`border p-3 ${candidates.length ? "bg-gray-50 border-gray-200" : "bg-white border-dashed border-gray-200"}`}>
+                  <div
+                    key={stage.key}
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      const dragged = dragRef.current;
+                      dragRef.current = null;
+                      if (dragged) {
+                        moveApplication(dragged.applicationId, dragged.fromStage, stage.key);
+                      }
+                    }}
+                    className={`border p-3 ${candidates.length ? "bg-gray-50 border-gray-200" : "bg-white border-dashed border-gray-200"}`}
+                  >
                     <div className="flex items-center gap-2 mb-3">
                       <span className="text-sm">{stage.icon}</span>
                       <h4 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">{stage.label}</h4>

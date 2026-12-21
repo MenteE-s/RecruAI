@@ -19,9 +19,9 @@ import time
 
 # Bump a subject's version whenever its prompt or parsing changes; the cache
 # key includes it so stale outputs can never be reused across versions.
+# Prompt subjects take their version from utils/prompt_registry instead.
 PROMPT_VERSIONS = {
     "cv_scoring": "2026-12-19",
-    "mock_review": "2026-12-19",
 }
 
 

@@ -75,3 +75,38 @@ describe("in-memory access token", () => {
     expect(localStorage.getItem("authRole")).toBe("individual");
   });
 });
+
+test("concurrent verifications share one /api/auth/me request", async () => {
+  jest.resetModules();
+  localStorage.setItem("isAuthenticated", "true");
+  const previousBase = process.env.REACT_APP_API_BASE_URL;
+  process.env.REACT_APP_API_BASE_URL = "http://localhost:8000";
+  const calls = [];
+  global.fetch = jest.fn((url) => {
+    calls.push(String(url));
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({ user: { id: 1, name: "Ada" } }),
+    });
+  });
+
+  try {
+    const fresh = await import("../utils/auth");
+    const [first, second] = await Promise.all([
+      fresh.verifyTokenWithServer(),
+      fresh.verifyTokenWithServer(),
+    ]);
+
+    expect(first).toEqual({ id: 1, name: "Ada" });
+    expect(second).toEqual(first);
+    expect(calls.filter((url) => url.includes("/api/auth/me"))).toHaveLength(1);
+    // A later call inside the cache window reuses it without another request.
+    await fresh.verifyTokenWithServer();
+    expect(calls.filter((url) => url.includes("/api/auth/me"))).toHaveLength(1);
+  } finally {
+    localStorage.clear();
+    delete global.fetch;
+    process.env.REACT_APP_API_BASE_URL = previousBase;
+  }
+});

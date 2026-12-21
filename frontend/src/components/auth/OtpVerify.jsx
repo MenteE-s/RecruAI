@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { FiMail, FiRefreshCw, FiArrowLeft } from "react-icons/fi";
 import { api } from "../../utils/apiClient";
+import FormError from "../ui/FormError";
 
 const CODE_LEN = 6;
 const RESEND_WAIT = 60;
@@ -130,11 +131,7 @@ export default function OtpVerify({
         )}
       </p>
 
-      {error && (
-        <div className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700">
-          {error}
-        </div>
-      )}
+      <FormError id="otp-error">{error}</FormError>
       {info && (
         <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm font-medium text-emerald-700">
           {info}
@@ -142,7 +139,13 @@ export default function OtpVerify({
       )}
 
       <form onSubmit={submit} className="mt-6">
-        <div className="flex justify-center gap-2" onPaste={handlePaste}>
+        <div
+          role="group"
+          aria-label="Verification code"
+          aria-describedby={error ? "otp-error" : undefined}
+          className="flex justify-center gap-2"
+          onPaste={handlePaste}
+        >
           {digits.map((d, i) => (
             <input
               key={i}
@@ -154,6 +157,7 @@ export default function OtpVerify({
               inputMode="numeric"
               autoComplete={i === 0 ? "one-time-code" : "off"}
               maxLength={1}
+              aria-invalid={error ? true : undefined}
               aria-label={`Digit ${i + 1}`}
             />
           ))}

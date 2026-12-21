@@ -73,8 +73,43 @@ def interview_chat(interview_id):
     except Exception as ke:
         print(f"Failed to emit Kafka message for candidate interaction: {ke}")
 
-    # Generate AI response with optional thinking
+    # Optional thinking pass first: it can cost model calls of its own, so it
+    # runs once, its insights feed the single answer below, and a thinking
+    # failure never blocks the reply.
     thinking_step = None
+    if enable_thinking:
+        try:
+            thinking_module = ThinkingModule()
+
+            # Prepare context chunks for thinking from interview details
+            context_chunks = [
+                {'content': f"Job Title: {interview.title}", 'source_type': 'interview_info', 'similarity_score': 1.0},
+                {'content': f"Job Description: {interview.description}", 'source_type': 'interview_info', 'similarity_score': 1.0},
+            ]
+
+            if interview.post:
+                context_chunks.append({'content': f"Post Requirements: {interview.post.requirements}", 'source_type': 'job_post', 'similarity_score': 1.0})
+
+            # System context to guide the thinking module
+            system_context = f"This is a formal job interview for the position: {interview.title}. Organization: {interview.organization.name if interview.organization else 'N/A'}. Round: {interview.current_round or 1}."
+
+            # Analyze and reason
+            analysis = thinking_module.analyze_context(message, context_chunks, system_context, actor=user)
+            reasoning = thinking_module.generate_reasoning(message, context_chunks, analysis, system_context, actor=user)
+            validation = thinking_module.validate_reasoning(reasoning, actor=user)
+
+            thinking_step = {
+                'analysis': analysis,
+                'reasoning': reasoning,
+                'validation': validation,
+                'thinking_successful': validation.get('is_acceptable', False)
+            }
+        except AIBudgetError:
+            raise
+        except Exception as thinking_error:  # noqa: BLE001 - the reply matters more
+            print(f"Thinking pass failed, answering without it: {thinking_error}")
+
+    # One model call for the reply, with the thinking insights if we got them.
     try:
         response = generate_agent_response(message, interview, agent, user, thinking_step)
     except AIBudgetError as exc:
@@ -84,38 +119,6 @@ def interview_chat(interview_id):
             'error': 'AI unavailable',
             'message': str(exc)
         }), 503
-
-    if enable_thinking:
-        thinking_module = ThinkingModule()
-        
-        # Prepare context chunks for thinking from interview details
-        context_chunks = [
-            {'content': f"Job Title: {interview.title}", 'source_type': 'interview_info', 'similarity_score': 1.0},
-            {'content': f"Job Description: {interview.description}", 'source_type': 'interview_info', 'similarity_score': 1.0},
-        ]
-        
-        if interview.post:
-            context_chunks.append({'content': f"Post Requirements: {interview.post.requirements}", 'source_type': 'job_post', 'similarity_score': 1.0})
-            
-        # System context to guide the thinking module
-        system_context = f"This is a formal job interview for the position: {interview.title}. Organization: {interview.organization.name if interview.organization else 'N/A'}. Round: {interview.current_round or 1}."
-
-        # Analyze and reason
-        analysis = thinking_module.analyze_context(message, context_chunks, system_context, actor=user)
-        reasoning = thinking_module.generate_reasoning(message, context_chunks, analysis, system_context, actor=user)
-        validation = thinking_module.validate_reasoning(reasoning, actor=user)
-        
-        thinking_step = {
-            'analysis': analysis,
-            'reasoning': reasoning,
-            'validation': validation,
-            'thinking_successful': validation.get('is_acceptable', False)
-        }
-
-    # Generate final response
-    # If thinking was successful, we might want to inject thinking insights into the prompt
-    # But for now, we'll just return it to the frontend
-    response = generate_agent_response(message, interview, agent, user, thinking_step)
 
     # Store agent response
     ConversationMessage.add_agent_message(interview_id, agent, response)

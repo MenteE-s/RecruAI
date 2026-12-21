@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { filtersFromParams, mergeFilterParams } from "../../utils/jobFilters";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import { getUploadUrl, getCurrentUser, orgPath, postPath } from "../../utils/auth";
 import { api } from "../../utils/apiClient";
@@ -58,7 +59,13 @@ export default function IndividualDashboard() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
-  const [filters, setFilters] = useState({ location: "", country: "", time: "" });
+  // Filters live in the URL: reloads, back/forward and shared links keep them.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filters = useMemo(() => filtersFromParams(searchParams), [searchParams]);
+  const setFilters = (updater) => {
+    const next = typeof updater === "function" ? updater(filters) : updater;
+    setSearchParams(mergeFilterParams(searchParams, next), { replace: true });
+  };
   const [showApplyConfirm, setShowApplyConfirm] = useState(false);
   const [selectedJob, setSelectedJob] = useState(null);
   const [applying, setApplying] = useState(false);
