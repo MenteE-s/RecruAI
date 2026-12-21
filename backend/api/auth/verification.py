@@ -39,6 +39,9 @@ def _send_otp(user):
     # Dev without Resend: the worker cannot deliver, so keep the local log.
     maybe_dev_log_otp(user.email, code)
     log_security_event("otp_sent", user_id=user.id, ip_address=request.remote_addr, email=user.email)
+    from ...utils.auth_metrics import increment
+
+    increment("otp_sent")
     return 200, {"message": "Verification code sent", "expires_in_minutes": OTP_TTL_MINUTES}
 
 
