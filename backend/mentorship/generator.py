@@ -17,7 +17,15 @@ from ..ai_service import AIService
 from ..utils.ai_budget import AIBudgetError
 from ..utils import mentorship_planner as planner
 from ..utils.prompt_safety import UNTRUSTED_GUARD, redact_pii, wrap_untrusted
+from ..utils.prompt_registry import register_prompt
 from ..utils.skill_taxonomy import LEVELS, resolve
+
+register_prompt(
+    "mentorship.target_skills", "2026-12-19", "Pick catalogue skills for a role or goal."
+)
+register_prompt(
+    "mentorship.plan", "2026-12-19", "One learning step per skill gap as strict JSON."
+)
 
 MAX_TARGET_SKILLS = 10
 STEP_BATCH_SIZE = 5

@@ -26,7 +26,14 @@ import json
 import re
 from typing import Dict, List, Optional
 
+from ..utils.prompt_registry import register_prompt
 from ..utils.prompt_safety import UNTRUSTED_GUARD, redact_pii, wrap_untrusted
+
+register_prompt(
+    "mock_interview.feedback",
+    "2026-12-19",
+    "Post-interview rubric feedback with verbatim-quote requirements.",
+)
 
 # ---------------------------------------------------------------------------
 # Phases. Order is the interview; a session walks it and never skips.
