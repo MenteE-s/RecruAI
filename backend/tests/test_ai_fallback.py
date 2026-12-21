@@ -89,6 +89,9 @@ def test_manager_lists_only_other_configured_providers(app, monkeypatch):
     monkeypatch.setattr(ai_providers, "GroqLLMProvider", FakeGroq)
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai")
     monkeypatch.setenv("GROQ_API_KEY", "test-groq")
+    # A provider is only built when it has both a key and a model; without this
+    # the test passes only on machines whose .env defines one (and fails in CI).
+    monkeypatch.setenv("AI_MODEL", "test-model")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 
     manager = ai_providers.AIProviderManager()
